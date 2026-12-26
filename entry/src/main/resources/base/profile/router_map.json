@@ -1,0 +1,104 @@
+{
+  "routerMap": [
+    {
+      "name": "HoboStatusDetail",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboStatusDetailPage.ets",
+      "buildFunction": "HoboStatusDetailBuilder"
+    },
+    {
+      "name": "HoboProfile",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboProfilePage.ets",
+      "buildFunction": "HoboProfileBuilder"
+    },
+    {
+      "name": "HoboRelations",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboRelationsPage.ets",
+      "buildFunction": "HoboRelationsBuilder"
+    },
+    {
+      "name": "HoboReplies",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboRepliesPage.ets",
+      "buildFunction": "HoboRepliesBuilder"
+    },
+    {
+      "name": "HoboNearbyCities",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboNearbyCitiesPage.ets",
+      "buildFunction": "HoboNearbyCitiesBuilder"
+    },
+    {
+      "name": "HoboSuperTopic",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboSuperTopicPage.ets",
+      "buildFunction": "HoboSuperTopicBuilder"
+    },
+    {
+      "name": "HoboImageViewer",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboImageViewerPage.ets",
+      "buildFunction": "HoboImageViewerBuilder"
+    },
+    {
+      "name": "HoboVideo",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboVideoPage.ets",
+      "buildFunction": "HoboVideoBuilder"
+    },
+    {
+      "name": "HoboSearch",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboSearchPage.ets",
+      "buildFunction": "HoboSearchBuilder"
+    },
+    {
+      "name": "HoboCompose",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboComposePage.ets",
+      "buildFunction": "HoboComposeBuilder"
+    },
+    {
+      "name": "HoboFavorites",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboFavoritesPage.ets",
+      "buildFunction": "HoboFavoritesBuilder"
+    },
+    {
+      "name": "HoboSuperTopicHub",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboSuperTopicHubPage.ets",
+      "buildFunction": "HoboSuperTopicHubBuilder"
+    },
+    {
+      "name": "HoboEditHistory",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboEditHistoryPage.ets",
+      "buildFunction": "HoboEditHistoryBuilder"
+    },
+    {
+      "name": "HoboChat",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboChatPage.ets",
+      "buildFunction": "HoboChatBuilder"
+    },
+    {
+      "name": "HoboNotifications",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboNotificationsPage.ets",
+      "buildFunction": "HoboNotificationsBuilder"
+    },
+    {
+      "name": "HoboHistory",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboHistoryPage.ets",
+      "buildFunction": "HoboHistoryBuilder"
+    },
+    {
+      "name": "HoboSettings",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboSettingsPage.ets",
+      "buildFunction": "HoboSettingsBuilder"
+    },
+    {
+      "name": "HoboWebPage",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboWebPage.ets",
+      "buildFunction": "HoboWebBuilder"
+    },
+    {
+      "name": "HoboWebLogin",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboWebLoginPage.ets",
+      "buildFunction": "HoboWebLoginBuilder"
+    },
+    {
+      "name": "HoboLogin",
+      "pageSourceFile": "src/main/ets/hobo/ui/pages/HoboLoginPage.ets",
+      "buildFunction": "HoboLoginBuilder"
+    }
+  ]
+}

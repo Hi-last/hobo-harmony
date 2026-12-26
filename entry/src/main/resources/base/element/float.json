@@ -1,0 +1,28 @@
+{
+  "float": [
+    {
+      "name": "page_text_font_size",
+      "value": "50fp"
+    },
+    {
+      "name": "hobo_page_padding",
+      "value": "16vp"
+    },
+    {
+      "name": "hobo_card_radius",
+      "value": "18vp"
+    },
+    {
+      "name": "hobo_body_size",
+      "value": "15fp"
+    },
+    {
+      "name": "hobo_caption_size",
+      "value": "12fp"
+    },
+    {
+      "name": "hobo_title_size",
+      "value": "18fp"
+    }
+  ]
+}

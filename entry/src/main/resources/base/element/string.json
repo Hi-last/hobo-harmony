@@ -1,0 +1,184 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Hobo 微博客户端"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Hobo 微博客户端"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Hobo"
+    },
+    {
+      "name": "hobo_tab_feed",
+      "value": "微博"
+    },
+    {
+      "name": "hobo_tab_discover",
+      "value": "发现"
+    },
+    {
+      "name": "hobo_tab_messages",
+      "value": "消息"
+    },
+    {
+      "name": "hobo_tab_profile",
+      "value": "我"
+    },
+    {
+      "name": "hobo_login_title",
+      "value": "登录 Hobo"
+    },
+    {
+      "name": "hobo_login_subtitle",
+      "value": "使用微博账号登录，凭据仅保存在本机"
+    },
+    {
+      "name": "hobo_login_web",
+      "value": "网页登录"
+    },
+    {
+      "name": "hobo_login_paste",
+      "value": "粘贴 Cookie"
+    },
+    {
+      "name": "hobo_login_guest",
+      "value": "先逛逛（访客模式）"
+    },
+    {
+      "name": "hobo_login_cookie_hint",
+      "value": "从浏览器复制整段 Cookie"
+    },
+    {
+      "name": "hobo_login_cookie_invalid",
+      "value": "Cookie 无效或已过期"
+    },
+    {
+      "name": "hobo_login_success",
+      "value": "登录成功"
+    },
+    {
+      "name": "hobo_login_web_todo",
+      "value": "网页登录将在下一阶段接入"
+    },
+    {
+      "name": "hobo_logout",
+      "value": "退出登录"
+    },
+    {
+      "name": "hobo_settings",
+      "value": "设置"
+    },
+    {
+      "name": "hobo_retry",
+      "value": "重试"
+    },
+    {
+      "name": "hobo_loading",
+      "value": "加载中…"
+    },
+    {
+      "name": "hobo_empty",
+      "value": "暂无内容"
+    },
+    {
+      "name": "hobo_feed_placeholder",
+      "value": "信息流将在下一阶段接入"
+    },
+    {
+      "name": "hobo_guest_mode",
+      "value": "访客模式"
+    },
+    {
+      "name": "hobo_coming_soon",
+      "value": "功能建设中"
+    },
+    {
+      "name": "hobo_cancel",
+      "value": "取消"
+    },
+    {
+      "name": "hobo_confirm",
+      "value": "确定"
+    },
+    {
+      "name": "hobo_back",
+      "value": "返回"
+    },
+    {
+      "name": "hobo_web_title",
+      "value": "网页"
+    },
+    {
+      "name": "hobo_detail_title",
+      "value": "微博详情"
+    },
+    {
+      "name": "hobo_about",
+      "value": "关于"
+    },
+    {
+      "name": "hobo_clear_cache",
+      "value": "清除缓存"
+    },
+    {
+      "name": "hobo_version",
+      "value": "版本"
+    },
+    {
+      "name": "hobo_account",
+      "value": "账号"
+    },
+    {
+      "name": "hobo_theme",
+      "value": "外观"
+    },
+    {
+      "name": "hobo_dark",
+      "value": "深色"
+    },
+    {
+      "name": "hobo_light",
+      "value": "浅色"
+    },
+    {
+      "name": "hobo_follow_system",
+      "value": "跟随系统"
+    },
+    {
+      "name": "hobo_settings_placeholder",
+      "value": "设置项将在后续阶段完善"
+    },
+    {
+      "name": "hobo_not_logged_in",
+      "value": "未登录"
+    },
+    {
+      "name": "hobo_go_login",
+      "value": "去登录"
+    },
+    {
+      "name": "hobo_refresh",
+      "value": "刷新"
+    },
+    {
+      "name": "hobo_publish",
+      "value": "发微博"
+    },
+    {
+      "name": "hobo_search",
+      "value": "搜索"
+    },
+    {
+      "name": "hobo_more",
+      "value": "更多"
+    },
+    {
+      "name": "hobo_ok",
+      "value": "好"
+    }
+  ]
+}
