@@ -27,6 +27,10 @@ export class HoboRepo {
   private static stValue: string = '';
   private static stAt: number = 0;
   private static sinkInstalled: boolean = false;
+  private static favoritePageIds: Set<string> = new Set<string>();
+  private static photoCache: Map<string, HoboPhotoPage> = new Map<string, HoboPhotoPage>();
+  private static photoKeys: string[] = [];
+  private static readonly PHOTO_CACHE_LIMIT: number = 20;
   private static readonly DOMAIN: number = 0x0105;
 
   static async restore(): Promise<boolean> {
@@ -177,6 +181,8 @@ export class HoboRepo {
     HoboSession.setVisitor(HoboStore.getVisitorCookie());
     HoboRepo.stValue = '';
     HoboRepo.stAt = 0;
+    HoboRepo.photoCache.clear();
+    HoboRepo.photoKeys = [];
     AppStorage.setOrCreate('hoboLoggedIn', false);
     AppStorage.setOrCreate('hoboGuest', false);
     AppStorage.setOrCreate('hoboUid', '');
@@ -232,7 +238,24 @@ export class HoboRepo {
       return HoboApi.groupFeed(tab.substring('group:'.length), cursor, HoboRepo.desktopCookie());
     }
     if (tab === 'favorites') {
-      const online: HoboFeedPage = await HoboRepo.favoriteList(1);
+      if (!HoboSession.hasSession()) {
+        const local: HoboFeedPage = new HoboFeedPage();
+        local.items = HoboRepo.localFavorites();
+        for (let index = 0; index < local.items.length; index++) {
+          local.items[index].favorited = true;
+        }
+        local.hasMore = false;
+        local.cursor = null;
+        return local;
+      }
+      let page: number = 1;
+      if (cursor.startsWith('page:')) {
+        const parsed: number = Number.parseInt(cursor.substring(5));
+        if (!Number.isNaN(parsed) && parsed > 1) {
+          page = parsed;
+        }
+      }
+      const online: HoboFeedPage = await HoboRepo.favoriteList(page);
       for (let index = 0; index < online.items.length; index++) {
         online.items[index].favorited = true;
       }
@@ -298,8 +321,27 @@ export class HoboRepo {
   }
 
   static async userPhotos(uid: string, cursor: string): Promise<HoboPhotoPage> {
+    const key: string = uid + '|' + cursor;
+    const cached: HoboPhotoPage | undefined = HoboRepo.photoCache.get(key);
+    if (cached !== undefined) {
+      const cachedIndex: number = HoboRepo.photoKeys.indexOf(key);
+      if (cachedIndex >= 0) {
+        HoboRepo.photoKeys.splice(cachedIndex, 1);
+        HoboRepo.photoKeys.push(key);
+      }
+      return cached;
+    }
     const mobile: string = await HoboRepo.ensureReadableCookie();
-    return HoboApi.userPhotos(uid, cursor, HoboRepo.desktopCookie(), mobile);
+    const page: HoboPhotoPage = await HoboApi.userPhotos(uid, cursor, HoboRepo.desktopCookie(), mobile);
+    HoboRepo.photoCache.set(key, page);
+    HoboRepo.photoKeys.push(key);
+    while (HoboRepo.photoKeys.length > HoboRepo.PHOTO_CACHE_LIMIT) {
+      const oldest: string | undefined = HoboRepo.photoKeys.shift();
+      if (oldest !== undefined) {
+        HoboRepo.photoCache.delete(oldest);
+      }
+    }
+    return page;
   }
 
   static async relations(uid: string, kind: string, page: number): Promise<HoboUser[]> {
@@ -411,11 +453,40 @@ export class HoboRepo {
   }
 
   static async favoriteList(page: number): Promise<HoboFeedPage> {
-    const uid: string = HoboSession.uid();
+    let uid: string = HoboSession.uid();
     if (uid.length === 0) {
-      return new HoboFeedPage();
+      try {
+        const config: HoboConfig = await HoboApi.getConfig(HoboRepo.cookie());
+        uid = config.uid;
+        if (uid.length > 0) {
+          const current: HoboSessionData | null = HoboSession.getCurrent();
+          if (current !== null) {
+            current.uid = uid;
+            await HoboStore.saveSession(current);
+          }
+        }
+      } catch (error) {
+        uid = '';
+      }
     }
-    return HoboApi.favoriteList(uid, page, HoboRepo.desktopCookie());
+    if (uid.length === 0) {
+      throw new HoboApiError(0, '登录状态缺少 UID，请重新登录');
+    }
+    const targetPage: number = page < 1 ? 1 : page;
+    if (targetPage <= 1) {
+      HoboRepo.favoritePageIds = new Set<string>();
+    }
+    const result: HoboFeedPage = await HoboApi.favoriteList(uid, targetPage,
+      HoboRepo.desktopCookie(), HoboRepo.favoritePageIds);
+    if (result.items.length > 0) {
+      const nextKnown: Set<string> = new Set<string>();
+      for (let index = 0; index < result.items.length; index++) {
+        nextKnown.add(result.items[index].id);
+        HoboFavoriteStore.set(result.items[index], true);
+      }
+      HoboRepo.favoritePageIds = nextKnown;
+    }
+    return result;
   }
 
   static isLocalFavorite(id: string): boolean {

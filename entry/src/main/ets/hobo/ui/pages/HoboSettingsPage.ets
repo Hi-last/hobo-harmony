@@ -3,6 +3,7 @@ import { display } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { HoboFileStore } from '../../data/HoboFileStore';
 import { HoboNotifier } from '../../data/HoboNotifier';
 import { HoboRepo } from '../../data/HoboRepo';
@@ -27,6 +28,9 @@ import {
   HoboTopBar
 } from '../components/HoboCommon';
 
+const DOMAIN: number = 0x0118;
+let SETTINGS_OFFSET: number = 0;
+
 @Component
 export struct HoboSettingsPage {
   @State themeMode: string = HoboConstants.THEME_SYSTEM;
@@ -43,8 +47,6 @@ export struct HoboSettingsPage {
   @State bodyScale: number = 100;
   @State backgroundUri: string = '';
   @State backgroundBlur: number = 0;
-  @State glassLevel: number = 1;
-  @StorageLink('hoboBottomGlass') bottomGlass: boolean = false;
   @StorageLink('hoboWaterfallMode') waterfallMode: boolean = false;
   @State hue: number = 32;
   @State saturation: number = 100;
@@ -62,9 +64,11 @@ export struct HoboSettingsPage {
   @StorageLink('hoboGuest') guest: boolean = false;
   @StorageLink('hoboAccentColor') accent: string = '#FF8200';
   private pathStack: NavPathStack = new NavPathStack();
+  private settingsScroller: Scroller = new Scroller();
   private dialogAction: (index: number) => void = () => {
     return;
   };
+  private offsetTimer: number = -1;
 
   aboutToAppear(): void {
     const settings: HoboSettings = HoboSettings.load();
@@ -82,10 +86,7 @@ export struct HoboSettingsPage {
     this.bodyScale = settings.bodyScale;
     this.backgroundUri = settings.backgroundUri;
     this.backgroundBlur = settings.backgroundBlur;
-    this.glassLevel = settings.glassLevel;
-    this.bottomGlass = settings.bottomGlass;
     this.waterfallMode = settings.waterfallMode;
-    AppStorage.setOrCreate('hoboBottomGlass', settings.bottomGlass);
     AppStorage.setOrCreate('hoboWaterfallMode', settings.waterfallMode);
     this.hue = settings.hue;
     this.saturation = settings.saturation;
@@ -103,6 +104,34 @@ export struct HoboSettingsPage {
     } catch (error) {
       const err: BusinessError = error as BusinessError;
       this.version = err.message ?? '';
+    }
+  }
+
+  private restoreOffset(delay: number): void {
+    if (SETTINGS_OFFSET <= 0) {
+      return;
+    }
+    if (this.offsetTimer >= 0) {
+      clearTimeout(this.offsetTimer);
+    }
+    this.offsetTimer = setTimeout(() => {
+      this.offsetTimer = -1;
+      try {
+        this.settingsScroller.scrollTo({
+          xOffset: 0,
+          yOffset: SETTINGS_OFFSET,
+          animation: { duration: 0, curve: Curve.Linear }
+        });
+      } catch (error) {
+        hilog.warn(DOMAIN, 'HoboSettingsPage', 'restore offset failed');
+      }
+    }, delay);
+  }
+
+  aboutToDisappear(): void {
+    if (this.offsetTimer >= 0) {
+      clearTimeout(this.offsetTimer);
+      this.offsetTimer = -1;
     }
   }
 
@@ -155,16 +184,6 @@ export struct HoboSettingsPage {
       return '强';
     }
     return '无';
-  }
-
-  private glassLabel(): string {
-    if (this.glassLevel === 0) {
-      return '清透';
-    }
-    if (this.glassLevel === 2) {
-      return '关闭';
-    }
-    return '磨砂';
   }
 
   private backgroundLabel(): string {
@@ -283,22 +302,6 @@ export struct HoboSettingsPage {
     settings.save();
   }
 
-  private applyGlassLevel(value: number): void {
-    this.glassLevel = value;
-    AppStorage.setOrCreate('hoboGlassLevel', value);
-    const settings: HoboSettings = HoboSettings.load();
-    settings.glassLevel = value;
-    settings.save();
-  }
-
-  private applyBottomGlass(value: boolean): void {
-    this.bottomGlass = value;
-    AppStorage.setOrCreate('hoboBottomGlass', value);
-    const settings: HoboSettings = HoboSettings.load();
-    settings.bottomGlass = value;
-    settings.save();
-  }
-
   private applyWaterfallMode(value: boolean): void {
     this.waterfallMode = value;
     AppStorage.setOrCreate('hoboWaterfallMode', value);
@@ -404,14 +407,6 @@ export struct HoboSettingsPage {
     this.openChoice('背景模糊', ['无', '轻', '中', '强'], values.indexOf(this.backgroundBlur),
       (index: number) => {
         this.applyBackgroundBlur(values[index]);
-      });
-  }
-
-  private showGlassSheet(): void {
-    const values: number[] = [0, 1, 2];
-    this.openChoice('液态玻璃样式', ['清透', '磨砂', '关闭'], values.indexOf(this.glassLevel),
-      (index: number) => {
-        this.applyGlassLevel(values[index]);
       });
   }
 
@@ -698,7 +693,7 @@ export struct HoboSettingsPage {
             }
           })
 
-        Scroll() {
+        Scroll(this.settingsScroller) {
           Column({ space: 0 }) {
             Column() {
               this.accountCard()
@@ -706,7 +701,7 @@ export struct HoboSettingsPage {
             .padding({ left: HoboSpace.GROUP_TITLE, right: HoboSpace.GROUP_TITLE, top: 12 })
 
             HoboSectionHeader({ sectionText: '外观' })
-            HoboGroupCard() {
+            HoboGroupCard({ horizontalMargin: HoboSpace.GROUP_TITLE }) {
               HoboSettingRow({
                 rowIcon: $r('sys.symbol.moon'),
                 rowTitle: '深色模式',
@@ -727,26 +722,15 @@ export struct HoboSettingsPage {
                 rowIcon: $r('sys.symbol.paintpalette'),
                 rowTitle: '强调色',
                 rowSubtitle: '当前 ' + this.previewColor() + ' · 点击调色',
+                showDivider: false,
                 onRowTap: () => {
                   this.openPanel('强调色', 'palette');
-                }
-              })
-              HoboSettingRow({
-                rowIcon: $r('sys.symbol.rectangle_on_rectangle'),
-                rowTitle: '液态玻璃',
-                rowSubtitle: '折射高光、磨砂透镜与按压回弹',
-                showChevron: false,
-                showSwitch: true,
-                showDivider: false,
-                switchOn: this.bottomGlass,
-                onSwitchChange: (isOn: boolean) => {
-                  this.applyBottomGlass(isOn);
                 }
               })
             }
 
             HoboSectionHeader({ sectionText: '浏览' })
-            HoboGroupCard() {
+            HoboGroupCard({ horizontalMargin: HoboSpace.GROUP_TITLE }) {
               HoboSettingRow({
                 rowIcon: $r('sys.symbol.line_3_horizontal'),
                 rowTitle: '微博页栏目',
@@ -778,7 +762,7 @@ export struct HoboSettingsPage {
             }
 
             HoboSectionHeader({ sectionText: '互动' })
-            HoboGroupCard() {
+            HoboGroupCard({ horizontalMargin: HoboSpace.GROUP_TITLE }) {
               HoboSettingRow({
                 rowIcon: $r('sys.symbol.bookmark'),
                 rowTitle: '收藏同步到微博',
@@ -807,7 +791,7 @@ export struct HoboSettingsPage {
             }
 
             HoboSectionHeader({ sectionText: '通知' })
-            HoboGroupCard() {
+            HoboGroupCard({ horizontalMargin: HoboSpace.GROUP_TITLE }) {
               HoboSettingRow({
                 rowIcon: $r('sys.symbol.bell'),
                 rowTitle: '通知中心',
@@ -845,7 +829,7 @@ export struct HoboSettingsPage {
             }
 
             HoboSectionHeader({ sectionText: '数据' })
-            HoboGroupCard() {
+            HoboGroupCard({ horizontalMargin: HoboSpace.GROUP_TITLE }) {
               HoboSettingRow({
                 rowIcon: $r('sys.symbol.star'),
                 rowTitle: '收藏',
@@ -884,7 +868,7 @@ export struct HoboSettingsPage {
             }
 
             Column() {
-              HoboGroupCard() {
+              HoboGroupCard({ horizontalMargin: HoboSpace.GROUP_TITLE }) {
                 HoboSettingRow({
                   rowIcon: $r('sys.symbol.rectangle_on_rectangle'),
                   rowTitle: '退出登录',
@@ -897,10 +881,10 @@ export struct HoboSettingsPage {
                 })
               }
             }
-            .padding({ left: HoboSpace.GROUP_TITLE, right: HoboSpace.GROUP_TITLE, top: 14 })
+            .padding({ top: 14 })
 
             HoboSectionHeader({ sectionText: '关于' })
-            HoboGroupCard() {
+            HoboGroupCard({ horizontalMargin: HoboSpace.GROUP_TITLE }) {
               HoboSettingRow({
                 rowIcon: $r('sys.symbol.info_circle'),
                 rowTitle: 'Hobo',
@@ -937,6 +921,13 @@ export struct HoboSettingsPage {
           .layoutWeight(1)
           .scrollBar(BarState.Off)
           .align(Alignment.Top)
+          .onAppear(() => {
+            this.restoreOffset(100);
+          })
+          .onDidScroll((xOffset: number, yOffset: number, scrollState: ScrollState) => {
+            const offset: number = this.settingsScroller.currentOffset().yOffset;
+            SETTINGS_OFFSET = offset > 0 ? offset : 0;
+          })
         }
         .width('100%')
         .height('100%')

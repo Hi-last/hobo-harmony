@@ -3,6 +3,7 @@ import { common } from '@kit.AbilityKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { HoboFeedPage, HoboPhotoPage, HoboStatus, HoboUser } from '../../data/HoboModels';
+import { HoboArrayDataSource } from '../../data/HoboDataSource';
 import { HoboRepo } from '../../data/HoboRepo';
 import { HoboStore } from '../../data/HoboStore';
 import { HoboClipboard } from '../../utils/HoboClipboard';
@@ -10,11 +11,15 @@ import {
   HoboEmptyRouteParam,
   HoboImageViewerRouteParam,
   HoboLoginRouteParam,
+  HoboProfileRouteParam,
   HoboRelationsRouteParam,
   HoboStatusRouteParam,
+  HoboVideoRouteParam,
   HoboWebRouteParam
 } from '../../model/HoboRouteParams';
-import { HoboStatusCard } from '../components/HoboStatusCard';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { HoboWaterfallCard } from '../components/HoboWaterfallCard';
+import { HoboStateView } from '../components/HoboStateView';
 import {
   HoboFont,
   HoboGroupCard,
@@ -24,6 +29,9 @@ import {
   HoboSettingRow,
   HoboSpace
 } from '../components/HoboCommon';
+
+const DOMAIN: number = 0x0117;
+const MY_OFFSETS: Map<string, number> = new Map<string, number>();
 
 @Component
 export struct HoboMyPage {
@@ -36,24 +44,103 @@ export struct HoboMyPage {
   @StorageLink('hoboChromeVisible') chromeVisible: boolean = true;
   @StorageLink('hoboAutoHideBars') autoHideBars: boolean = true;
   @StorageProp('hoboSafeTop') safeTop: number = 0;
-  @State currentTab: string = 'about';
+  @StorageLink('hoboMyTab') currentTab: string = 'about';
   @State profile: HoboUser = new HoboUser();
   @State statuses: HoboStatus[] = [];
   @State photoUrls: string[] = [];
   @State listLoading: boolean = false;
   @State listPage: number = 1;
+  @State photoLoadingMore: boolean = false;
   @State coverPath: string = '';
+  @State slideX: number = 0;
+  @State slideAlpha: number = 1;
   private cache: Map<string, HoboStatus[]> = new Map<string, HoboStatus[]>();
+  private photoSource: HoboArrayDataSource<string> = new HoboArrayDataSource<string>();
+  private photoCursor: string = '';
+  private photoHasMore: boolean = true;
+  private photoLoaded: boolean = false;
   private swipeAt: number = 0;
+  private aboutScroller: Scroller = new Scroller();
+  private listScroller: Scroller = new Scroller();
+  private photoScroller: Scroller = new Scroller();
+  private offsetTimer: number = -1;
+  private slideTimer: number = -1;
 
   aboutToAppear(): void {
     this.chromeVisible = true;
+    if (this.tabs().indexOf(this.currentTab) < 0) {
+      this.currentTab = 'about';
+    }
     this.loadProfile();
     this.loadCover();
+    if (this.currentTab !== 'about') {
+      this.loadTab(this.currentTab);
+    }
+  }
+
+  aboutToDisappear(): void {
+    if (this.offsetTimer >= 0) {
+      clearTimeout(this.offsetTimer);
+      this.offsetTimer = -1;
+    }
+    if (this.slideTimer >= 0) {
+      clearTimeout(this.slideTimer);
+      this.slideTimer = -1;
+    }
+  }
+
+  private activeScroller(): Scroller {
+    if (this.currentTab === 'about') {
+      return this.aboutScroller;
+    }
+    if (this.currentTab === 'photo') {
+      return this.photoScroller;
+    }
+    return this.listScroller;
+  }
+
+  private rememberOffset(): void {
+    const offset: number = this.activeScroller().currentOffset().yOffset;
+    if (offset > 0) {
+      MY_OFFSETS.set(this.currentTab, offset);
+    } else {
+      MY_OFFSETS.delete(this.currentTab);
+    }
+  }
+
+  private restoreOffset(delay: number): void {
+    const saved: number = MY_OFFSETS.get(this.currentTab) ?? 0;
+    if (saved <= 0) {
+      return;
+    }
+    if (this.offsetTimer >= 0) {
+      clearTimeout(this.offsetTimer);
+    }
+    this.offsetTimer = setTimeout(() => {
+      this.offsetTimer = -1;
+      try {
+        this.activeScroller().scrollTo({
+          xOffset: 0,
+          yOffset: saved,
+          animation: { duration: 0, curve: Curve.Linear }
+        });
+      } catch (error) {
+        hilog.warn(DOMAIN, 'HoboMyPage', 'restore offset failed');
+      }
+    }, delay);
   }
 
   private isSwiping(): boolean {
     return Date.now() - this.swipeAt < 350;
+  }
+
+  private setChrome(visible: boolean): void {
+    if (this.chromeVisible === visible) {
+      return;
+    }
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.chromeVisible = visible;
+    });
   }
 
   private handleScroll(scrollOffset: number, scrollState: ScrollState): void {
@@ -61,29 +148,48 @@ export struct HoboMyPage {
       return;
     }
     if (!this.autoHideBars) {
-      if (!this.chromeVisible) {
-        this.chromeVisible = true;
-      }
+      this.setChrome(true);
       return;
     }
     if (scrollOffset > 2) {
-      if (this.chromeVisible) {
-        this.chromeVisible = false;
-      }
+      this.setChrome(false);
     } else if (scrollOffset < -2) {
-      if (!this.chromeVisible) {
-        this.chromeVisible = true;
-      }
+      this.setChrome(true);
     }
+  }
+
+  private settleSlide(): void {
+    this.getUIContext().animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => {
+      this.slideX = 0;
+      this.slideAlpha = 1;
+    });
   }
 
   private shiftTab(step: number): void {
     const list: string[] = this.tabs();
     const index: number = list.indexOf(this.currentTab);
     const next: number = index + step;
-    if (index >= 0 && next >= 0 && next < list.length) {
-      this.switchTab(list[next]);
+    if (index < 0 || next < 0 || next >= list.length) {
+      this.settleSlide();
+      return;
     }
+    const target: string = list[next];
+    this.getUIContext().animateTo({ duration: 150, curve: Curve.EaseIn }, () => {
+      this.slideX = step > 0 ? -90 : 90;
+      this.slideAlpha = 0.2;
+    });
+    if (this.slideTimer >= 0) {
+      clearTimeout(this.slideTimer);
+    }
+    this.slideTimer = setTimeout(() => {
+      this.slideTimer = -1;
+      this.switchTab(target);
+      this.slideX = step > 0 ? 90 : -90;
+      this.getUIContext().animateTo({ duration: 220, curve: Curve.FastOutSlowIn }, () => {
+        this.slideX = 0;
+        this.slideAlpha = 1;
+      });
+    }, 150);
   }
 
   private async loadCover(): Promise<void> {
@@ -143,6 +249,9 @@ export struct HoboMyPage {
   private refreshAll(): void {
     this.profile = new HoboUser();
     this.cache.clear();
+    this.photoLoaded = false;
+    this.photoCursor = '';
+    this.photoHasMore = true;
     this.loadProfile();
     if (this.currentTab !== 'about') {
       this.loadTab(this.currentTab);
@@ -151,13 +260,16 @@ export struct HoboMyPage {
   }
 
   private tabs(): string[] {
-    return ['about', 'status', 'photo', 'featured', 'video'];
+    return ['about', 'status', 'favorites', 'photo', 'featured', 'video'];
   }
 
   private tabLabel(tab: string): string {
     if (tab === 'status') {
       const count: number = this.profile.statusesCount > 0 ? this.profile.statusesCount : 0;
       return count > 0 ? '微博(' + count.toString() + ')' : '微博';
+    }
+    if (tab === 'favorites') {
+      return '收藏';
     }
     if (tab === 'photo') {
       return '相册';
@@ -189,19 +301,36 @@ export struct HoboMyPage {
     if (this.uid.length === 0 || this.listLoading) {
       return;
     }
-    const cached: HoboStatus[] | undefined = this.cache.get(tab);
-    if (cached !== undefined) {
-      this.statuses = cached;
+    if (tab === 'photo' && this.photoLoaded) {
       return;
+    }
+    if (tab !== 'photo') {
+      const cached: HoboStatus[] | undefined = this.cache.get(tab);
+      if (cached !== undefined) {
+        this.statuses = cached;
+        return;
+      }
     }
     this.listLoading = true;
     this.listPage = 1;
     this.statuses = [];
-    this.photoUrls = [];
+    if (tab === 'photo') {
+      this.photoUrls = [];
+      this.photoSource.setData([]);
+      this.photoCursor = '';
+      this.photoHasMore = true;
+    }
     try {
-      if (tab === 'photo') {
+      if (tab === 'favorites') {
+        const page: HoboFeedPage = await HoboRepo.favoriteList(1);
+        this.statuses = page.items;
+      } else if (tab === 'photo') {
         const photos: HoboPhotoPage = await HoboRepo.userPhotos(this.uid, '');
         this.photoUrls = photos.items;
+        this.photoSource.setData(photos.items);
+        this.photoCursor = photos.cursor === null ? '' : photos.cursor;
+        this.photoHasMore = photos.hasMore;
+        this.photoLoaded = true;
       } else if (tab === 'video') {
         const page: HoboFeedPage = await HoboRepo.userVideos(this.uid, '');
         this.statuses = page.items;
@@ -212,21 +341,46 @@ export struct HoboMyPage {
         const page: HoboFeedPage = await HoboRepo.userStatuses(this.uid, 1);
         this.statuses = page.items;
       }
-      this.cache.set(tab, this.statuses);
+      if (tab !== 'photo') {
+        this.cache.set(tab, this.statuses);
+      }
     } catch (error) {
       this.statuses = [];
     }
     this.listLoading = false;
+    this.restoreOffset(150);
   }
 
   private async loadMore(): Promise<void> {
-    if (this.currentTab === 'about' || this.currentTab === 'photo' || this.listLoading) {
+    if (this.currentTab === 'about' || this.listLoading) {
+      return;
+    }
+    if (this.currentTab === 'photo') {
+      if (this.photoLoadingMore || !this.photoHasMore || this.photoCursor.length === 0) {
+        return;
+      }
+      this.photoLoadingMore = true;
+      try {
+        const photos: HoboPhotoPage = await HoboRepo.userPhotos(this.uid, this.photoCursor);
+        if (photos.items.length > 0) {
+          this.photoUrls = this.photoUrls.concat(photos.items);
+          this.photoSource.append(photos.items);
+        }
+        this.photoCursor = photos.cursor === null ? '' : photos.cursor;
+        this.photoHasMore = photos.hasMore;
+      } catch (error) {
+        this.photoLoadingMore = false;
+        return;
+      }
+      this.photoLoadingMore = false;
       return;
     }
     this.listLoading = true;
     try {
       const next: number = this.listPage + 1;
-      const page: HoboFeedPage = this.currentTab === 'video'
+      const page: HoboFeedPage = this.currentTab === 'favorites'
+        ? await HoboRepo.favoriteList(next)
+        : this.currentTab === 'video'
         ? await HoboRepo.userVideos(this.uid, '')
         : (this.currentTab === 'featured'
           ? await HoboRepo.userFeatured(this.uid, '')
@@ -243,10 +397,12 @@ export struct HoboMyPage {
     if (this.currentTab === tab) {
       return;
     }
+    this.rememberOffset();
     this.currentTab = tab;
     if (tab !== 'about') {
       this.loadTab(tab);
     }
+    this.restoreOffset(150);
   }
 
   private openRoute(name: string, param: Object): void {
@@ -257,6 +413,26 @@ export struct HoboMyPage {
       .catch((error: BusinessError) => {
         this.toast(error.message);
       });
+  }
+
+  private openVideo(status: HoboStatus): void {
+    const url: string = status.media.streamUrlHd.length > 0
+      ? status.media.streamUrlHd : status.media.streamUrl;
+    if (url.length === 0) {
+      this.openRoute('HoboStatusDetail', new HoboStatusRouteParam(status.id));
+      return;
+    }
+    this.openRoute('HoboVideo', new HoboVideoRouteParam(
+      url, status.media.coverUrl, status.textPlain, status.media.streamUrlHd,
+      status.media.streamUrl.length > 0 ? status.media.streamUrl : status.media.mp4_720p));
+  }
+
+  private openImagesOf(status: HoboStatus, index: number): void {
+    const urls: string[] = [];
+    for (let i = 0; i < status.pics.length; i++) {
+      urls.push(status.pics[i].large.length > 0 ? status.pics[i].large : status.pics[i].url);
+    }
+    this.openRoute('HoboImageViewer', new HoboImageViewerRouteParam(urls, index));
   }
 
   private toast(message: string): void {
@@ -362,7 +538,7 @@ export struct HoboMyPage {
     }
     .width('100%')
     .height(60 + this.safeTop)
-    .padding({ top: this.safeTop })
+    .padding({ left: HoboSpace.PAGE, right: HoboSpace.PAGE, top: this.safeTop })
     .alignItems(VerticalAlign.Center)
   }
 
@@ -529,84 +705,126 @@ export struct HoboMyPage {
 
   @Builder
   statusList() {
-    List({ space: HoboSpace.CARD_GAP }) {
-      ForEach(this.statuses, (status: HoboStatus) => {
-        ListItem() {
-          HoboStatusCard({
-            status: status,
-            onOpenStatus: () => {
-              this.openRoute('HoboStatusDetail', new HoboStatusRouteParam(status.id));
-            },
-            onOpenUser: () => {
-              return;
-            },
-            onOpenImage: (index: number) => {
-              const urls: string[] = [];
-              for (let i = 0; i < status.pics.length; i++) {
-                urls.push(status.pics[i].large.length > 0 ? status.pics[i].large : status.pics[i].url);
-              }
-              this.openRoute('HoboImageViewer', new HoboImageViewerRouteParam(urls, index));
-            },
-            onOpenVideo: () => {
-              this.openRoute('HoboStatusDetail', new HoboStatusRouteParam(status.id));
-            },
-            onOpenLink: (url: string) => {
-              this.openRoute('HoboWebPage', new HoboWebRouteParam(url, '网页'));
-            },
-            onLike: () => {
-              return;
-            },
-            onComment: () => {
-              this.openRoute('HoboStatusDetail', new HoboStatusRouteParam(status.id));
-            },
-            onRepost: () => {
-              this.openRoute('HoboStatusDetail', new HoboStatusRouteParam(status.id));
-            }
-          })
+    Column() {
+      if (this.listLoading && this.statuses.length === 0) {
+        Row({ space: 8 }) {
+          LoadingProgress()
+            .width(18)
+            .height(18)
+            .color($r('app.color.hobo_text_secondary'))
+          Text($r('app.string.hobo_loading'))
+            .fontSize(HoboFont.META)
+            .fontColor($r('app.color.hobo_text_secondary'))
         }
-      }, (status: HoboStatus): string => status.id)
-
-      if (this.listLoading) {
-        ListItem() {
-          Row({ space: 8 }) {
-            LoadingProgress()
-              .width(18)
-              .height(18)
-              .color($r('app.color.hobo_text_secondary'))
-            Text($r('app.string.hobo_loading'))
-              .fontSize(HoboFont.META)
-              .fontColor($r('app.color.hobo_text_secondary'))
-          }
-          .width('100%')
-          .height(44)
-          .justifyContent(FlexAlign.Center)
-        }
+        .width('100%')
+        .height(120)
+        .justifyContent(FlexAlign.Center)
       } else if (this.statuses.length === 0) {
-        ListItem() {
-          Text('暂无内容')
-            .fontSize(HoboFont.SUBTITLE)
-            .fontColor($r('app.color.hobo_text_tertiary'))
+        Text('暂无内容')
+          .fontSize(HoboFont.SUBTITLE)
+          .fontColor($r('app.color.hobo_text_tertiary'))
+          .width('100%')
+          .height(120)
+          .textAlign(TextAlign.Center)
+      } else {
+        WaterFlow({ scroller: this.listScroller }) {
+          ForEach(this.statuses, (status: HoboStatus) => {
+            FlowItem() {
+              HoboWaterfallCard({
+                status: status,
+                onOpenStatus: () => {
+                  this.openRoute('HoboStatusDetail', new HoboStatusRouteParam(status.id));
+                },
+                onOpenUser: () => {
+                  return;
+                },
+                onOpenImage: (index: number) => {
+                  this.openImagesOf(status, index);
+                },
+                onOpenVideo: () => {
+                  this.openVideo(status);
+                },
+                onOpenLink: (url: string) => {
+                  this.openRoute('HoboWebPage', new HoboWebRouteParam(url, '网页'));
+                },
+                onOpenRetweeted: () => {
+                  if (status.retweeted !== null) {
+                    this.openRoute('HoboStatusDetail', new HoboStatusRouteParam(status.retweeted.id));
+                  }
+                },
+                onOpenRetweetedUser: () => {
+                  if (status.retweeted !== null && status.retweeted.user.id.length > 0) {
+                    this.openRoute('HoboProfile', new HoboProfileRouteParam(status.retweeted.user.id));
+                  }
+                },
+                onOpenRetweetedImage: (index: number) => {
+                  if (status.retweeted !== null) {
+                    this.openImagesOf(status.retweeted, index);
+                  }
+                },
+                onOpenRetweetedVideo: () => {
+                  if (status.retweeted !== null) {
+                    this.openVideo(status.retweeted);
+                  }
+                },
+                onLike: () => {
+                  return;
+                },
+                onRepost: () => {
+                  this.openRoute('HoboStatusDetail', new HoboStatusRouteParam(status.id));
+                },
+                onMore: () => {
+                  this.openRoute('HoboStatusDetail', new HoboStatusRouteParam(status.id));
+                }
+              })
+            }
             .width('100%')
-            .height(120)
-            .textAlign(TextAlign.Center)
+          }, (status: HoboStatus): string => status.id)
+          if (this.listLoading && this.statuses.length > 0) {
+            FlowItem() {
+              Row({ space: 8 }) {
+                LoadingProgress()
+                  .width(18)
+                  .height(18)
+                  .color($r('app.color.hobo_text_secondary'))
+                Text($r('app.string.hobo_loading'))
+                  .fontSize(HoboFont.META)
+                  .fontColor($r('app.color.hobo_text_secondary'))
+              }
+              .width('100%')
+              .height(44)
+              .justifyContent(FlexAlign.Center)
+            }
+            .width('100%')
+          }
         }
+        .columnsTemplate('1fr 1fr')
+        .columnsGap(12)
+        .rowsGap(14)
+        .cachedCount(2)
+        .width('100%')
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+        .onAppear(() => {
+          this.restoreOffset(100);
+        })
+        .onDidScroll((scrollOffset: number, scrollState: ScrollState) => {
+          this.rememberOffset();
+          this.handleScroll(scrollOffset, scrollState);
+        })
+        .onReachEnd(() => {
+          this.loadMore();
+        })
       }
     }
     .width('100%')
     .layoutWeight(1)
-    .scrollBar(BarState.Off)
-    .onDidScroll((scrollOffset: number, scrollState: ScrollState) => {
-      this.handleScroll(scrollOffset, scrollState);
-    })
-    .onReachEnd(() => {
-      this.loadMore();
-    })
   }
 
   @Builder
   photoGrid() {
-    Grid() {
-      ForEach(this.photoUrls, (url: string, index: number) => {
+    Grid(this.photoScroller) {
+      LazyForEach(this.photoSource, (url: string, index: number) => {
         GridItem() {
           Image(url)
             .width('100%')
@@ -625,66 +843,110 @@ export struct HoboMyPage {
     .rowsGap(4)
     .width('100%')
     .layoutWeight(1)
+    .cachedCount(6)
     .scrollBar(BarState.Off)
+    .onAppear(() => {
+      this.restoreOffset(100);
+    })
     .onDidScroll((scrollOffset: number, scrollState: ScrollState) => {
+      this.rememberOffset();
       this.handleScroll(scrollOffset, scrollState);
+    })
+    .onReachEnd(() => {
+      this.loadMore();
     })
   }
 
   build() {
     Column() {
-      if (this.coverPath.length > 0) {
-        Image(this.coverPath)
-          .width('100%')
-          .height(140)
-          .objectFit(ImageFit.Cover)
-          .borderRadius(HoboRadius.CARD)
-          .backgroundColor($r('app.color.hobo_bg_secondary'))
-          .margin({ left: HoboSpace.PAGE, right: HoboSpace.PAGE, bottom: 6 })
+      if (this.chromeVisible) {
+        if (this.coverPath.length > 0) {
+          Image(this.coverPath)
+            .width('100%')
+            .height(140)
+            .objectFit(ImageFit.Cover)
+            .borderRadius(HoboRadius.CARD)
+            .backgroundColor($r('app.color.hobo_bg_secondary'))
+            .margin({ left: HoboSpace.PAGE, right: HoboSpace.PAGE, bottom: 6 })
+        }
+        this.topBar()
+
+        Column() {
+          this.tabBar()
+        }
+        .width('100%')
+        .padding({ left: HoboSpace.PAGE, right: HoboSpace.PAGE, top: 4, bottom: 8 })
       }
-      this.topBar()
 
       Column() {
-        this.tabBar()
+        if (this.currentTab === 'about') {
+          Scroll(this.aboutScroller) {
+            this.aboutTab()
+          }
+          .layoutWeight(1)
+          .scrollBar(BarState.Off)
+          .align(Alignment.Top)
+          .onAppear(() => {
+            this.restoreOffset(100);
+          })
+          .onDidScroll((xOffset: number, yOffset: number, scrollState: ScrollState) => {
+            this.rememberOffset();
+            this.handleScroll(yOffset, scrollState);
+          })
+          .padding({ left: HoboSpace.PAGE, right: HoboSpace.PAGE })
+        } else if (this.currentTab === 'photo') {
+          Column() {
+            if (this.listLoading && this.photoUrls.length === 0) {
+              Column() {
+                HoboStateView({ loading: true })
+              }
+              .layoutWeight(1)
+            } else {
+              this.photoGrid()
+            }
+            if (this.photoLoadingMore) {
+              Row({ space: 8 }) {
+                LoadingProgress()
+                  .width(18)
+                  .height(18)
+                  .color($r('app.color.hobo_text_secondary'))
+                Text($r('app.string.hobo_loading'))
+                  .fontSize(HoboFont.META)
+                  .fontColor($r('app.color.hobo_text_secondary'))
+              }
+              .width('100%')
+              .height(40)
+              .justifyContent(FlexAlign.Center)
+            }
+          }
+          .layoutWeight(1)
+          .padding({ left: HoboSpace.PAGE, right: HoboSpace.PAGE })
+        } else {
+          Row() {
+            this.statusList()
+          }
+          .layoutWeight(1)
+          .padding({ left: HoboSpace.PAGE, right: HoboSpace.PAGE })
+        }
       }
       .width('100%')
-      .padding({ left: HoboSpace.PAGE, right: HoboSpace.PAGE, top: 4, bottom: 8 })
-
-      if (this.currentTab === 'about') {
-        Scroll() {
-          this.aboutTab()
-        }
-        .layoutWeight(1)
-        .scrollBar(BarState.Off)
-        .align(Alignment.Top)
-        .onDidScroll((xOffset: number, yOffset: number, scrollState: ScrollState) => {
-          this.handleScroll(yOffset, scrollState);
-        })
-        .padding({ left: HoboSpace.PAGE, right: HoboSpace.PAGE })
-      } else if (this.currentTab === 'photo') {
-        Row() {
-          this.photoGrid()
-        }
-        .layoutWeight(1)
-        .padding({ left: HoboSpace.PAGE, right: HoboSpace.PAGE })
-      } else {
-        Row() {
-          this.statusList()
-        }
-        .layoutWeight(1)
-        .padding({ left: HoboSpace.PAGE, right: HoboSpace.PAGE })
-      }
+      .layoutWeight(1)
+      .translate({ x: this.slideX })
+      .opacity(this.slideAlpha)
     }
     .width('100%')
     .height('100%')
     .padding({ left: 0, right: 0, top: 6 })
     .backgroundColor($r('app.color.hobo_bg'))
+    .clip(true)
     .parallelGesture(PanGesture({ direction: PanDirection.Horizontal, distance: 30 })
       .onActionStart(() => {
         this.swipeAt = Date.now();
       })
-      .onActionUpdate(() => {
+      .onActionUpdate((event: GestureEvent) => {
         this.swipeAt = Date.now();
+        const raw: number = event.offsetX * 0.22;
+        this.slideX = Math.max(-48, Math.min(48, raw));
       })
       .onActionEnd((event: GestureEvent) => {
         this.swipeAt = Date.now();
@@ -692,6 +954,8 @@ export struct HoboMyPage {
           this.shiftTab(1);
         } else if (event.offsetX >= 40) {
           this.shiftTab(-1);
+        } else {
+          this.settleSlide();
         }
       }))
   }

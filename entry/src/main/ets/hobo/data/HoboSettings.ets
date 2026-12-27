@@ -7,8 +7,6 @@ export class HoboSettings {
   hue: number = 32;
   saturation: number = 100;
   brightness: number = 100;
-  glassLevel: number = 1;
-  bottomGlass: boolean = false;
   waterfallMode: boolean = false;
   blur: number = 20;
   opacity: number = 82;
@@ -44,8 +42,6 @@ export class HoboSettings {
       settings.hue = parsed.hue ?? settings.hue;
       settings.saturation = parsed.saturation ?? settings.saturation;
       settings.brightness = parsed.brightness ?? settings.brightness;
-      settings.glassLevel = parsed.glassLevel ?? settings.glassLevel;
-      settings.bottomGlass = parsed.bottomGlass ?? settings.bottomGlass;
       settings.waterfallMode = parsed.waterfallMode ?? settings.waterfallMode;
       settings.blur = parsed.blur ?? settings.blur;
       settings.opacity = parsed.opacity ?? settings.opacity;

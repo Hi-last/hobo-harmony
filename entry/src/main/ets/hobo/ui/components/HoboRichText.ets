@@ -40,6 +40,7 @@ export struct HoboRichText {
               .fontSize(this.fontSizeValue)
               .fontColor(this.accent)
               .lineHeight(this.fontSizeValue * 1.55)
+              .wordBreak(WordBreak.BREAK_ALL)
               .constraintSize({ maxWidth: '100%' })
               .onClick(() => {
                 this.onOpenLink(seg.url);
@@ -49,11 +50,13 @@ export struct HoboRichText {
               .fontSize(this.fontSizeValue)
               .fontColor($r('app.color.hobo_text'))
               .lineHeight(this.fontSizeValue * 1.55)
+              .wordBreak(WordBreak.BREAK_ALL)
               .constraintSize({ maxWidth: '100%' })
           }
         }
       }, (seg: HoboTextSegment, idx: number) => `${idx}-${seg.kind}-${seg.text}`)
     }
     .width('100%')
+    .clip(true)
   }
 }

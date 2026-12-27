@@ -41,6 +41,8 @@ export struct HoboStatusDetailPage {
   @State expanding: boolean = false;
   @State showEmoji: boolean = false;
   @State commentImage: string = '';
+  @State actionDialogVisible: boolean = false;
+  @State actionDialogOptions: string[] = [];
   @StorageLink('hoboAccentColor') accent: string = '#FF8200';
   @StorageProp('hoboSafeBottom') safeBottom: number = 0;
   private cursor: string = '';
@@ -290,6 +292,61 @@ export struct HoboStatusDetailPage {
       });
   }
 
+  private openCommentImages(comment: HoboComment, index: number): void {
+    const urls: string[] = [];
+    for (let i = 0; i < comment.pics.length; i++) {
+      urls.push(comment.pics[i].large.length > 0 ? comment.pics[i].large : comment.pics[i].url);
+    }
+    this.pathStack.pushDestinationByName('HoboImageViewer', new HoboImageViewerRouteParam(urls, index))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboStatusDetailPage', 'open comment image failed: %{public}s', error.message);
+      });
+  }
+
+  private openRetweetedStatus(): void {
+    const retweeted: HoboStatus | null = this.status.retweeted;
+    if (retweeted === null) {
+      return;
+    }
+    this.pathStack.pushDestinationByName('HoboStatusDetail', new HoboStatusRouteParam(retweeted.id))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboStatusDetailPage', 'open retweeted failed: %{public}s', error.message);
+      });
+  }
+
+  private openRetweetedImages(index: number): void {
+    const retweeted: HoboStatus | null = this.status.retweeted;
+    if (retweeted === null) {
+      return;
+    }
+    const urls: string[] = [];
+    for (let i = 0; i < retweeted.pics.length; i++) {
+      urls.push(retweeted.pics[i].large.length > 0 ? retweeted.pics[i].large : retweeted.pics[i].url);
+    }
+    this.pathStack.pushDestinationByName('HoboImageViewer', new HoboImageViewerRouteParam(urls, index))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboStatusDetailPage', 'open retweeted image failed: %{public}s', error.message);
+      });
+  }
+
+  private openRetweetedVideo(): void {
+    const retweeted: HoboStatus | null = this.status.retweeted;
+    if (retweeted === null) {
+      return;
+    }
+    const url: string = retweeted.media.streamUrlHd.length > 0
+      ? retweeted.media.streamUrlHd : retweeted.media.streamUrl;
+    if (url.length === 0) {
+      return;
+    }
+    this.pathStack.pushDestinationByName('HoboVideo', new HoboVideoRouteParam(
+      url, retweeted.media.coverUrl, retweeted.textPlain, retweeted.media.streamUrlHd,
+      retweeted.media.streamUrl.length > 0 ? retweeted.media.streamUrl : retweeted.media.mp4_720p))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboStatusDetailPage', 'open retweeted video failed: %{public}s', error.message);
+      });
+  }
+
   private openLink(url: string): void {
     this.pathStack.pushDestinationByName('HoboWebPage', new HoboWebRouteParam(url, '网页'))
       .catch((error: BusinessError) => {
@@ -356,42 +413,83 @@ export struct HoboStatusDetailPage {
   }
 
   private showMore(): void {
-    const sheets: SheetInfo[] = [
-      {
-        title: this.status.favorited ? '取消收藏' : '收藏',
-        action: () => {
-          this.toggleFavorite();
-        }
-      },
-      {
-        title: '复制正文',
-        action: () => {
-          this.copyStatus();
-        }
-      },
-      {
-        title: '编辑历史',
-        action: () => {
-          this.openEditHistory();
-        }
-      }
+    this.actionDialogOptions = [
+      '转发微博',
+      this.status.favorited ? '取消收藏' : '收藏',
+      '复制正文',
+      '编辑历史'
     ];
-    this.getUIContext().showActionSheet({
-      title: '微博',
-      message: this.status.textPlain.length > 40
-        ? this.status.textPlain.substring(0, 40) + '…' : this.status.textPlain,
-      sheets: sheets,
-      confirm: {
-        value: '取消',
-        action: () => {
-          return;
-        }
+    this.actionDialogVisible = true;
+  }
+
+  private runAction(index: number): void {
+    this.actionDialogVisible = false;
+    if (index === 0) {
+      this.repost();
+    } else if (index === 1) {
+      this.toggleFavorite();
+    } else if (index === 2) {
+      this.copyStatus();
+    } else if (index === 3) {
+      this.openEditHistory();
+    }
+  }
+
+  @Builder
+  actionDialog() {
+    Column() {
+      Text('微博')
+        .fontSize(22)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.hobo_text'))
+        .width('100%')
+        .textAlign(TextAlign.Start)
+        .margin({ bottom: 8 })
+
+      Column({ space: 0 }) {
+        ForEach(this.actionDialogOptions, (label: string, index: number) => {
+          Row() {
+            Text(label)
+              .fontSize(18)
+              .fontColor($r('app.color.hobo_text'))
+              .layoutWeight(1)
+              .textAlign(TextAlign.Start)
+          }
+          .width('100%')
+          .height(52)
+          .onClick(() => {
+            this.runAction(index);
+          })
+        }, (label: string, index: number): string => label + index.toString())
       }
-    });
+      .width('100%')
+
+      Button('取消')
+        .width('100%')
+        .height(54)
+        .fontSize(17)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(Color.White)
+        .borderRadius(27)
+        .backgroundColor(this.accent)
+        .margin({ top: 16 })
+        .onClick(() => {
+          this.actionDialogVisible = false;
+        })
+    }
+    .width('86%')
+    .padding({ left: 24, right: 24, top: 24, bottom: 24 })
+    .borderRadius(32)
+    .backgroundColor($r('app.color.hobo_surface'))
+    .shadow({ radius: 30, color: '#33000000', offsetX: 0, offsetY: 8 })
+    .onClick(() => {
+      return;
+    })
   }
 
   build() {
     NavDestination() {
+      Stack() {
       if (this.loading) {
         HoboStateView({ loading: true })
       } else if (this.errorText.length > 0 && this.status.id.length === 0) {
@@ -425,6 +523,15 @@ export struct HoboStatusDetailPage {
                 onOpenImage: (index: number) => this.openImages(index),
                 onOpenVideo: () => this.openVideo(),
                 onOpenLink: (url: string) => this.openLink(url),
+                onOpenRetweeted: () => this.openRetweetedStatus(),
+                onOpenRetweetedUser: () => {
+                  const retweeted: HoboStatus | null = this.status.retweeted;
+                  if (retweeted !== null) {
+                    this.openUser(retweeted.user.id);
+                  }
+                },
+                onOpenRetweetedImage: (index: number) => this.openRetweetedImages(index),
+                onOpenRetweetedVideo: () => this.openRetweetedVideo(),
                 onLike: () => this.toggleLike(),
                 onComment: () => {
                   return;
@@ -459,6 +566,9 @@ export struct HoboStatusDetailPage {
                   },
                   onOpen: () => {
                     this.openReplies(comment);
+                  },
+                  onOpenImage: (index: number) => {
+                    this.openCommentImages(comment, index);
                   }
                 })
               }
@@ -571,6 +681,20 @@ export struct HoboStatusDetailPage {
         .width('100%')
         .height('100%')
       }
+      if (this.actionDialogVisible) {
+        Stack({ alignContent: Alignment.Center }) {
+          this.actionDialog()
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#66000000')
+        .onClick(() => {
+          this.actionDialogVisible = false;
+        })
+      }
+      }
+      .width('100%')
+      .height('100%')
     }
     .hideTitleBar(true)
     .backgroundColor($r('app.color.hobo_bg'))

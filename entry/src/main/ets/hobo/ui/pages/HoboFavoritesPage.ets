@@ -6,10 +6,12 @@ import {
   HoboImageViewerRouteParam,
   HoboProfileRouteParam,
   HoboStatusRouteParam,
+  HoboVideoRouteParam,
   HoboWebRouteParam
 } from '../../model/HoboRouteParams';
 import { HoboStateView } from '../components/HoboStateView';
-import { HoboStatusCard } from '../components/HoboStatusCard';
+import { HoboWaterfallCard } from '../components/HoboWaterfallCard';
+import { HoboTopBar } from '../components/HoboCommon';
 
 const DOMAIN: number = 0x0117;
 
@@ -50,6 +52,16 @@ export struct HoboFavoritesPage {
       this.hasMore = result.hasMore;
     } catch (error) {
       this.errorText = HoboRepo.messageOf(error as Error);
+      if (reset) {
+        const local: HoboStatus[] = HoboRepo.localFavorites();
+        if (local.length > 0) {
+          for (let index = 0; index < local.length; index++) {
+            local[index].favorited = true;
+          }
+          this.statuses = local;
+          this.hasMore = false;
+        }
+      }
     } finally {
       this.loading = false;
       this.loadingMore = false;
@@ -101,28 +113,69 @@ export struct HoboFavoritesPage {
       });
   }
 
+  private openVideo(status: HoboStatus): void {
+    const url: string = status.media.streamUrlHd.length > 0
+      ? status.media.streamUrlHd : status.media.streamUrl;
+    if (url.length === 0) {
+      this.openStatus(status.id);
+      return;
+    }
+    this.pathStack.pushDestinationByName('HoboVideo', new HoboVideoRouteParam(
+      url, status.media.coverUrl, status.textPlain, status.media.streamUrlHd,
+      status.media.streamUrl.length > 0 ? status.media.streamUrl : status.media.mp4_720p))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboFavoritesPage', 'open video failed: %{public}s', error.message);
+      });
+  }
+
   @Builder
   statusCard(status: HoboStatus) {
-    HoboStatusCard({
+    HoboWaterfallCard({
       status: status,
       onOpenStatus: () => this.openStatus(status.id),
       onOpenUser: () => this.openUser(status.user.id),
       onOpenImage: (index: number) => this.openImages(status, index),
-      onOpenVideo: () => this.openStatus(status.id),
+      onOpenVideo: () => this.openVideo(status),
       onOpenLink: (url: string) => this.openLink(url),
+      onOpenRetweeted: () => {
+        if (status.retweeted !== null) {
+          this.openStatus(status.retweeted.id);
+        }
+      },
+      onOpenRetweetedUser: () => {
+        if (status.retweeted !== null) {
+          this.openUser(status.retweeted.user.id);
+        }
+      },
+      onOpenRetweetedImage: (index: number) => {
+        if (status.retweeted !== null) {
+          this.openImages(status.retweeted, index);
+        }
+      },
+      onOpenRetweetedVideo: () => {
+        if (status.retweeted !== null) {
+          this.openVideo(status.retweeted);
+        }
+      },
       onLike: () => {
         return;
       },
-      onComment: () => this.openStatus(status.id),
-      onRepost: () => this.openStatus(status.id),
-      onFavorite: () => this.toggleFavorite(status),
-      onLongPress: () => this.openStatus(status.id)
+      onRepost: () => {
+        this.openStatus(status.id);
+      },
+      onMore: () => this.openStatus(status.id)
     })
   }
 
   build() {
     NavDestination() {
       Column() {
+        HoboTopBar({
+          barTitle: '我的收藏',
+          backAction: () => {
+            this.pathStack.pop();
+          }
+        })
         if (this.loading) {
           HoboStateView({ loading: true })
         } else if (this.errorText.length > 0 && this.statuses.length === 0) {
@@ -131,34 +184,47 @@ export struct HoboFavoritesPage {
             onRetry: () => this.loadOnline(true)
           })
         } else {
-          List({ space: 10 }) {
-            ForEach(this.statuses, (status: HoboStatus) => {
-              ListItem() {
-                this.statusCard(status)
-              }
-            }, (status: HoboStatus): string => status.id)
-            if (this.statuses.length === 0) {
-              ListItem() {
-                HoboStateView({ emptyText: '微博收藏夹为空' })
-              }
-              .height(260)
-            }
+          if (this.errorText.length > 0) {
+            Text('微博收藏夹没拉到，以下为本机收藏：' + this.errorText)
+              .fontSize(12)
+              .fontColor($r('app.color.hobo_text_secondary'))
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 6, bottom: 6 })
           }
-          .width('100%')
-          .layoutWeight(1)
-          .padding({ left: 14, right: 14 })
-          .scrollBar(BarState.Off)
-          .onReachEnd(() => {
-            if (this.hasMore && !this.loadingMore) {
-              this.loadOnline(false);
+          if (this.statuses.length === 0) {
+            Column() {
+              HoboStateView({ emptyText: '微博收藏夹为空' })
             }
-          })
+            .width('100%')
+            .layoutWeight(1)
+          } else {
+            WaterFlow() {
+              ForEach(this.statuses, (status: HoboStatus) => {
+                FlowItem() {
+                  this.statusCard(status)
+                }
+                .width('100%')
+              }, (status: HoboStatus): string => status.id)
+            }
+            .columnsTemplate('1fr 1fr')
+            .columnsGap(12)
+            .rowsGap(14)
+            .width('100%')
+            .layoutWeight(1)
+            .padding({ left: 14, right: 14 })
+            .scrollBar(BarState.Off)
+            .onReachEnd(() => {
+              if (this.hasMore && !this.loadingMore) {
+                this.loadOnline(false);
+              }
+            })
+          }
         }
       }
       .width('100%')
       .height('100%')
     }
-    .title('我的收藏')
+    .hideTitleBar(true)
     .backgroundColor($r('app.color.hobo_bg'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;

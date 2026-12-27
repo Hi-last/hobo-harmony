@@ -17,6 +17,8 @@ export struct HoboCommentCard {
   };
   onOpen: () => void = () => {
   };
+  onOpenImage: (index: number) => void = () => {
+  };
 
   private scaled(base: number): number {
     return base * this.fontScale / 100;
@@ -134,6 +136,9 @@ export struct HoboCommentCard {
               .objectFit(ImageFit.Cover)
               .borderRadius(8)
               .margin({ right: 6, bottom: 6 })
+              .onClick(() => {
+                this.onOpenImage(idx);
+              })
           }, (pic: HoboPic, idx: number): string => pic.url + idx.toString())
         }
         .width('100%')

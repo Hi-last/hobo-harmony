@@ -1,9 +1,9 @@
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { HoboMessage } from '../../data/HoboModels';
+import { HoboMessage, HoboStatus } from '../../data/HoboModels';
 import { HoboRepo } from '../../data/HoboRepo';
 import { HoboFormat } from '../../utils/HoboFormat';
-import { HoboChatRouteParam, HoboEmptyRouteParam, HoboProfileRouteParam,
+import { HoboChatRouteParam, HoboEmptyRouteParam, HoboImageViewerRouteParam, HoboProfileRouteParam,
   HoboStatusRouteParam } from '../../model/HoboRouteParams';
 import { HoboAvatar } from '../components/HoboAvatar';
 import { HoboStateView } from '../components/HoboStateView';
@@ -11,12 +11,13 @@ import { HoboStatusCard } from '../components/HoboStatusCard';
 import { HoboFont, HoboPillChip, HoboRadius, HoboSpace } from '../components/HoboCommon';
 
 const DOMAIN: number = 0x0116;
+const MESSAGE_OFFSETS: Map<string, number> = new Map<string, number>();
 
 @Component
 export struct HoboMessagesPage {
   pathStack: NavPathStack = new NavPathStack();
-  @State tab: number = 0;
-  @State subTab: number = 0;
+  @StorageLink('hoboMsgTab') tab: number = 0;
+  @StorageLink('hoboMsgSubTab') subTab: number = 0;
   @State messages: HoboMessage[] = [];
   @State loading: boolean = true;
   @State errorText: string = '';
@@ -28,19 +29,85 @@ export struct HoboMessagesPage {
   @StorageLink('hoboAutoHideBars') autoHideBars: boolean = true;
   @StorageProp('hoboSafeTop') safeTop: number = 0;
   @StorageProp('hoboSafeBottom') safeBottom: number = 0;
+  @State slideX: number = 0;
+  @State slideAlpha: number = 1;
   private labels: string[] = ['@我', '评论', '赞', '私信'];
   private subLabels: string[] = ['微博', '评论'];
   private paths: string[] = ['/message/mentionsAt', '/message/mentionsCmt', '/message/attitude',
     '/message/msglist'];
   private swipeAt: number = 0;
+  private msgScroller: Scroller = new Scroller();
+  private offsetTimer: number = -1;
+  private slideTimer: number = -1;
 
   aboutToAppear(): void {
     this.chromeVisible = true;
+    if (this.tab < 0 || this.tab > 3) {
+      this.tab = 0;
+    }
+    if (this.subTab < 0 || this.subTab > 1) {
+      this.subTab = 0;
+    }
     this.load(true);
+  }
+
+  aboutToDisappear(): void {
+    if (this.offsetTimer >= 0) {
+      clearTimeout(this.offsetTimer);
+      this.offsetTimer = -1;
+    }
+    if (this.slideTimer >= 0) {
+      clearTimeout(this.slideTimer);
+      this.slideTimer = -1;
+    }
+  }
+
+  private offsetKey(): string {
+    return this.tab.toString() + '|' + this.subTab.toString();
+  }
+
+  private rememberOffset(): void {
+    const offset: number = this.msgScroller.currentOffset().yOffset;
+    if (offset > 0) {
+      MESSAGE_OFFSETS.set(this.offsetKey(), offset);
+    } else {
+      MESSAGE_OFFSETS.delete(this.offsetKey());
+    }
+  }
+
+  private restoreOffset(delay: number): void {
+    const saved: number = MESSAGE_OFFSETS.get(this.offsetKey()) ?? 0;
+    if (saved <= 0) {
+      return;
+    }
+    if (this.offsetTimer >= 0) {
+      clearTimeout(this.offsetTimer);
+    }
+    this.offsetTimer = setTimeout(() => {
+      this.offsetTimer = -1;
+      try {
+        this.msgScroller.scrollTo({
+          xOffset: 0,
+          yOffset: saved,
+          animation: { duration: 0, curve: Curve.Linear }
+        });
+      } catch (error) {
+        hilog.warn(DOMAIN, 'HoboMessagesPage', 'restore offset failed');
+      }
+    }, delay);
   }
 
   private isSwiping(): boolean {
     return Date.now() - this.swipeAt < 350;
+  }
+
+  private setChrome(visible: boolean): void {
+    if (this.chromeVisible === visible) {
+      return;
+    }
+    this.getUIContext().animateTo({ duration: 220, curve: Curve.EaseInOut }, () => {
+      this.chromeVisible = visible;
+    });
   }
 
   private handleScroll(scrollOffset: number, scrollState: ScrollState): void {
@@ -48,19 +115,13 @@ export struct HoboMessagesPage {
       return;
     }
     if (!this.autoHideBars) {
-      if (!this.chromeVisible) {
-        this.chromeVisible = true;
-      }
+      this.setChrome(true);
       return;
     }
     if (scrollOffset > 2) {
-      if (this.chromeVisible) {
-        this.chromeVisible = false;
-      }
+      this.setChrome(false);
     } else if (scrollOffset < -2) {
-      if (!this.chromeVisible) {
-        this.chromeVisible = true;
-      }
+      this.setChrome(true);
     }
   }
 
@@ -98,32 +159,63 @@ export struct HoboMessagesPage {
       this.loading = false;
       this.loadingMore = false;
     }
+    if (reset) {
+      this.restoreOffset(150);
+    }
   }
 
   private switchTab(tab: number): void {
     if (this.tab === tab) {
       return;
     }
+    this.rememberOffset();
     this.tab = tab;
     this.subTab = 0;
     this.messages = [];
     this.load(true);
+    this.restoreOffset(180);
   }
 
   private switchSubTab(tab: number): void {
     if (this.subTab === tab) {
       return;
     }
+    this.rememberOffset();
     this.subTab = tab;
     this.messages = [];
     this.load(true);
+    this.restoreOffset(180);
+  }
+
+  private settleSlide(): void {
+    this.getUIContext().animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => {
+      this.slideX = 0;
+      this.slideAlpha = 1;
+    });
   }
 
   private shiftTab(step: number): void {
     const next: number = this.tab + step;
-    if (next >= 0 && next < this.labels.length) {
-      this.switchTab(next);
+    if (next < 0 || next >= this.labels.length) {
+      this.settleSlide();
+      return;
     }
+    this.getUIContext().animateTo({ duration: 150, curve: Curve.EaseIn }, () => {
+      this.slideX = step > 0 ? -90 : 90;
+      this.slideAlpha = 0.2;
+    });
+    if (this.slideTimer >= 0) {
+      clearTimeout(this.slideTimer);
+    }
+    this.slideTimer = setTimeout(() => {
+      this.slideTimer = -1;
+      this.switchTab(next);
+      this.slideX = step > 0 ? 90 : -90;
+      this.getUIContext().animateTo({ duration: 220, curve: Curve.FastOutSlowIn }, () => {
+        this.slideX = 0;
+        this.slideAlpha = 1;
+      });
+    }, 150);
   }
 
   private openMessage(message: HoboMessage): void {
@@ -254,6 +346,48 @@ export struct HoboMessagesPage {
         },
         onOpenUser: () => {
           this.openUserOf(message);
+        },
+        onOpenRetweeted: () => {
+          const status: HoboStatus | null = message.status;
+          if (status !== null && status.retweeted !== null) {
+            this.pathStack.pushDestinationByName('HoboStatusDetail', new HoboStatusRouteParam(status.retweeted.id))
+              .catch((error: BusinessError) => {
+                hilog.warn(DOMAIN, 'HoboMessagesPage', 'open retweeted failed: %{public}s', error.message);
+              });
+          }
+        },
+        onOpenRetweetedUser: () => {
+          const status: HoboStatus | null = message.status;
+          if (status !== null && status.retweeted !== null && status.retweeted.user.id.length > 0) {
+            this.pathStack.pushDestinationByName('HoboProfile',
+              new HoboProfileRouteParam(status.retweeted.user.id))
+              .catch((error: BusinessError) => {
+                hilog.warn(DOMAIN, 'HoboMessagesPage', 'open retweeted user failed: %{public}s', error.message);
+              });
+          }
+        },
+        onOpenRetweetedImage: (index: number) => {
+          const status: HoboStatus | null = message.status;
+          if (status !== null && status.retweeted !== null) {
+            const retweeted: HoboStatus = status.retweeted;
+            const urls: string[] = [];
+            for (let i = 0; i < retweeted.pics.length; i++) {
+              urls.push(retweeted.pics[i].large.length > 0 ? retweeted.pics[i].large : retweeted.pics[i].url);
+            }
+            this.pathStack.pushDestinationByName('HoboImageViewer', new HoboImageViewerRouteParam(urls, index))
+              .catch((error: BusinessError) => {
+                hilog.warn(DOMAIN, 'HoboMessagesPage', 'open retweeted image failed: %{public}s', error.message);
+              });
+          }
+        },
+        onOpenRetweetedVideo: () => {
+          const status: HoboStatus | null = message.status;
+          if (status !== null && status.retweeted !== null) {
+            this.pathStack.pushDestinationByName('HoboStatusDetail', new HoboStatusRouteParam(status.retweeted.id))
+              .catch((error: BusinessError) => {
+                hilog.warn(DOMAIN, 'HoboMessagesPage', 'open retweeted video failed: %{public}s', error.message);
+              });
+          }
         }
       })
     }
@@ -310,86 +444,104 @@ export struct HoboMessagesPage {
 
   build() {
     Column() {
-      this.segmentBar()
-      if (this.tab === 0) {
-        this.subSegmentBar()
-      }
-
-      if (this.loading) {
+      if (this.chromeVisible) {
         Column() {
-          HoboStateView({ loading: true })
-        }
-        .layoutWeight(1)
-      } else if (this.errorText.length > 0) {
-        Column() {
-          HoboStateView({
-            errorMessage: this.errorText,
-            onRetry: () => this.load(true)
-          })
-        }
-        .layoutWeight(1)
-      } else {
-        List({ space: HoboSpace.CARD_GAP }) {
-          ForEach(this.messages, (message: HoboMessage) => {
-            ListItem() {
-              if (this.tab === 3) {
-                this.messageCard(message)
-              } else {
-                this.feedCard(message)
-              }
-            }
-          }, (message: HoboMessage): string => message.id)
-          if (this.messages.length === 0) {
-            ListItem() {
-              HoboStateView({ emptyText: '暂时没有消息' })
-            }
-            .height(220)
-          }
-          if (this.loadingMore && this.messages.length > 0) {
-            ListItem() {
-              Row({ space: 8 }) {
-                LoadingProgress()
-                  .width(20)
-                  .height(20)
-                  .color($r('app.color.hobo_text_secondary'))
-                Text($r('app.string.hobo_loading'))
-                  .fontSize(HoboFont.META)
-                  .fontColor($r('app.color.hobo_text_secondary'))
-              }
-              .width('100%')
-              .height(44)
-              .justifyContent(FlexAlign.Center)
-            }
-          }
-          ListItem() {
-            Row()
-              .width('100%')
-              .height(80 + this.safeBottom)
+          this.segmentBar()
+          if (this.tab === 0) {
+            this.subSegmentBar()
           }
         }
         .width('100%')
-        .layoutWeight(1)
-        .padding({ left: HoboSpace.PAGE, right: HoboSpace.PAGE })
-        .scrollBar(BarState.Off)
-        .onDidScroll((scrollOffset: number, scrollState: ScrollState) => {
-          this.handleScroll(scrollOffset, scrollState);
-        })
-        .onReachEnd(() => {
-          if (this.hasMore && !this.loadingMore) {
-            this.load(false);
-          }
-        })
       }
+
+      Column() {
+        if (this.loading) {
+          Column() {
+            HoboStateView({ loading: true })
+          }
+          .layoutWeight(1)
+        } else if (this.errorText.length > 0) {
+          Column() {
+            HoboStateView({
+              errorMessage: this.errorText,
+              onRetry: () => this.load(true)
+            })
+          }
+          .layoutWeight(1)
+        } else {
+          List({ space: HoboSpace.CARD_GAP, scroller: this.msgScroller }) {
+            ForEach(this.messages, (message: HoboMessage) => {
+              ListItem() {
+                if (this.tab === 3) {
+                  this.messageCard(message)
+                } else {
+                  this.feedCard(message)
+                }
+              }
+            }, (message: HoboMessage): string => message.id)
+            if (this.messages.length === 0) {
+              ListItem() {
+                HoboStateView({ emptyText: '暂时没有消息' })
+              }
+              .height(220)
+            }
+            if (this.loadingMore && this.messages.length > 0) {
+              ListItem() {
+                Row({ space: 8 }) {
+                  LoadingProgress()
+                    .width(20)
+                    .height(20)
+                    .color($r('app.color.hobo_text_secondary'))
+                  Text($r('app.string.hobo_loading'))
+                    .fontSize(HoboFont.META)
+                    .fontColor($r('app.color.hobo_text_secondary'))
+                }
+                .width('100%')
+                .height(44)
+                .justifyContent(FlexAlign.Center)
+              }
+            }
+            ListItem() {
+              Row()
+                .width('100%')
+                .height(80 + this.safeBottom)
+            }
+          }
+          .width('100%')
+          .layoutWeight(1)
+          .padding({ left: HoboSpace.PAGE, right: HoboSpace.PAGE })
+          .scrollBar(BarState.Off)
+          .onAppear(() => {
+            this.restoreOffset(100);
+          })
+          .onDidScroll((scrollOffset: number, scrollState: ScrollState) => {
+            this.rememberOffset();
+            this.handleScroll(scrollOffset, scrollState);
+          })
+          .onReachEnd(() => {
+            if (this.hasMore && !this.loadingMore) {
+              this.load(false);
+            }
+          })
+        }
+      }
+      .width('100%')
+      .layoutWeight(1)
+      .translate({ x: this.slideX })
+      .opacity(this.slideAlpha)
     }
     .width('100%')
     .height('100%')
+    .clip(true)
     .backgroundColor($r('app.color.hobo_bg'))
     .parallelGesture(PanGesture({ direction: PanDirection.Horizontal, distance: 30 })
       .onActionStart(() => {
         this.swipeAt = Date.now();
       })
-      .onActionUpdate(() => {
+      .onActionUpdate((event: GestureEvent) => {
         this.swipeAt = Date.now();
+        const raw: number = event.offsetX * 0.22;
+        this.slideX = Math.max(-48, Math.min(48, raw));
       })
       .onActionEnd((event: GestureEvent) => {
         this.swipeAt = Date.now();
@@ -397,6 +549,8 @@ export struct HoboMessagesPage {
           this.shiftTab(1);
         } else if (event.offsetX >= 40) {
           this.shiftTab(-1);
+        } else {
+          this.settleSlide();
         }
       }))
   }

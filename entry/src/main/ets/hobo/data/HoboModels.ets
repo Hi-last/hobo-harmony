@@ -95,6 +95,9 @@ export class HoboFeedPage {
   items: HoboStatus[] = [];
   cursor: string | null = null;
   hasMore: boolean = true;
+  rawCount: number = 0;
+  skipped: number = 0;
+  repeated: boolean = false;
 }
 
 export class HoboComment {

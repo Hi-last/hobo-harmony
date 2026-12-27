@@ -6,29 +6,36 @@ import { HoboMyPage } from '../pages/HoboMyPage';
 
 @Component
 export struct HoboTabletShell {
-  @State railIndex: number = 0;
+  onStackReady: (stack: NavPathStack) => void = () => {
+    return;
+  };
+  @StorageLink('hoboShellIndex') railIndex: number = 0;
   @StorageLink('hoboAccentColor') accent: string = '#FF8200';
   @StorageLink('hoboWaterfallMode') @Watch('onWaterfallChanged') waterfallMode: boolean = false;
-  @State selectedStatusId: string = '';
+  @StorageLink('hoboTabletDetailId') selectedStatusId: string = '';
   @StorageProp('hoboAvatar') avatar: string = '';
   @StorageProp('hoboSafeTop') safeTop: number = 0;
   private rightStack: NavPathStack = new NavPathStack();
   private tabsController: TabsController = new TabsController();
 
+  aboutToAppear(): void {
+    this.onStackReady(this.rightStack);
+  }
+
   private selectRail(index: number): void {
     this.railIndex = index;
-    this.selectedStatusId = '';
+    AppStorage.setOrCreate('hoboTabletDetailId', '');
     this.tabsController.changeIndex(index);
   }
 
   onWaterfallChanged(): void {
     if (!this.waterfallMode) {
-      this.selectedStatusId = '';
+      AppStorage.setOrCreate('hoboTabletDetailId', '');
     }
   }
 
   private selectStatus(id: string): void {
-    this.selectedStatusId = id;
+    AppStorage.setOrCreate('hoboTabletDetailId', id);
   }
 
   @Builder
@@ -149,19 +156,37 @@ export struct HoboTabletShell {
 
       if (this.waterfallMode) {
         Column() {
-          if (this.selectedStatusId.length > 0) {
-            HoboSplitDetailView({
-              statusId: this.selectedStatusId,
-              onBack: () => {
-                this.selectedStatusId = '';
+          Navigation(this.rightStack) {
+            Stack() {
+              this.middle()
+              if (this.selectedStatusId.length > 0) {
+                Column() {
+                  HoboSplitDetailView({
+                    statusId: this.selectedStatusId,
+                    pathStack: this.rightStack,
+                    onBack: () => {
+                      AppStorage.setOrCreate('hoboTabletDetailId', '');
+                    }
+                  })
+                }
+                .width('100%')
+                .height('100%')
+                .backgroundColor($r('app.color.hobo_bg'))
               }
-            })
-          } else {
-            this.middle()
+            }
+            .width('100%')
+            .height('100%')
+            .backgroundColor($r('app.color.hobo_bg'))
           }
+          .hideTitleBar(true)
+          .mode(NavigationMode.Stack)
+          .width('100%')
+          .height('100%')
+          .backgroundColor($r('app.color.hobo_bg'))
         }
         .layoutWeight(1)
         .height('100%')
+        .clip(true)
         .backgroundColor($r('app.color.hobo_bg'))
       } else {
         Column() {

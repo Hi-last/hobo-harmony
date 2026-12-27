@@ -7,11 +7,13 @@ import {
   HoboProfileRouteParam,
   HoboSearchRouteParam,
   HoboStatusRouteParam,
+  HoboVideoRouteParam,
   HoboWebRouteParam
 } from '../../model/HoboRouteParams';
 import { HoboAvatar } from '../components/HoboAvatar';
 import { HoboStateView } from '../components/HoboStateView';
 import { HoboStatusCard } from '../components/HoboStatusCard';
+import { HoboTopBar } from '../components/HoboCommon';
 
 const DOMAIN: number = 0x0115;
 
@@ -121,6 +123,21 @@ export struct HoboSearchPage {
       });
   }
 
+  private openVideo(status: HoboStatus): void {
+    const url: string = status.media.streamUrlHd.length > 0
+      ? status.media.streamUrlHd : status.media.streamUrl;
+    if (url.length === 0) {
+      this.openStatus(status.id);
+      return;
+    }
+    this.pathStack.pushDestinationByName('HoboVideo', new HoboVideoRouteParam(
+      url, status.media.coverUrl, status.textPlain, status.media.streamUrlHd,
+      status.media.streamUrl.length > 0 ? status.media.streamUrl : status.media.mp4_720p))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboSearchPage', 'open video failed: %{public}s', error.message);
+      });
+  }
+
   @Builder
   sortChip(label: string, value: number) {
     Text(label)
@@ -158,6 +175,12 @@ export struct HoboSearchPage {
   build() {
     NavDestination() {
       Column() {
+        HoboTopBar({
+          barTitle: '搜索',
+          backAction: () => {
+            this.pathStack.pop();
+          }
+        })
         Row({ space: 8 }) {
           TextInput({ placeholder: '搜索', text: this.keyword })
             .layoutWeight(1)
@@ -234,8 +257,28 @@ export struct HoboSearchPage {
                   onOpenStatus: () => this.openStatus(status.id),
                   onOpenUser: () => this.openUser(status.user.id),
                   onOpenImage: (index: number) => this.openImages(status, index),
-                  onOpenVideo: () => this.openStatus(status.id),
+                  onOpenVideo: () => this.openVideo(status),
                   onOpenLink: (url: string) => this.openLink(url),
+                  onOpenRetweeted: () => {
+                    if (status.retweeted !== null) {
+                      this.openStatus(status.retweeted.id);
+                    }
+                  },
+                  onOpenRetweetedUser: () => {
+                    if (status.retweeted !== null) {
+                      this.openUser(status.retweeted.user.id);
+                    }
+                  },
+                  onOpenRetweetedImage: (index: number) => {
+                    if (status.retweeted !== null) {
+                      this.openImages(status.retweeted, index);
+                    }
+                  },
+                  onOpenRetweetedVideo: () => {
+                    if (status.retweeted !== null) {
+                      this.openVideo(status.retweeted);
+                    }
+                  },
                   onLike: () => {
                     return;
                   },
@@ -265,7 +308,7 @@ export struct HoboSearchPage {
       .width('100%')
       .height('100%')
     }
-    .title('搜索')
+    .hideTitleBar(true)
     .backgroundColor($r('app.color.hobo_bg'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;

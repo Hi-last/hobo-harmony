@@ -88,15 +88,20 @@ export struct HoboComposePage {
     this.statusText = '正在上传图片…';
     try {
       const picIds: string[] = [];
-      for (let index = 0; index < this.imageUris.length; index++) {
+      const imageUris: string[] = this.imageUris.slice(0);
+      let failedIndex: number = -1;
+      for (let index = 0; index < imageUris.length; index++) {
         const picId: string = await HoboRepo.uploadImage(
-          this.imageUris[index], 'pic.jpg', 'image/jpeg');
+          imageUris[index], 'pic.jpg', 'image/jpeg');
         if (picId.length === 0) {
-          this.statusText = '第 ' + (index + 1).toString() + ' 张图片上传失败';
-          this.publishing = false;
-          return;
+          failedIndex = index;
+          break;
         }
         picIds.push(picId);
+      }
+      if (failedIndex >= 0) {
+        this.statusText = '第 ' + (failedIndex + 1).toString() + ' 张图片上传失败';
+        return;
       }
       this.statusText = '正在发布…';
       const ok: boolean = await HoboRepo.publish(text, picIds, this.visible);

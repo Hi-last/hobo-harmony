@@ -1,14 +1,27 @@
+import { BusinessError } from '@kit.BasicServicesKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 import { HoboComment, HoboCommentPage, HoboFavoriteResult, HoboStatus } from '../../data/HoboModels';
 import { HoboRepo } from '../../data/HoboRepo';
 import { HoboClipboard } from '../../utils/HoboClipboard';
+import {
+  HoboImageViewerRouteParam,
+  HoboProfileRouteParam,
+  HoboRepliesRouteParam,
+  HoboStatusRouteParam,
+  HoboVideoRouteParam,
+  HoboWebRouteParam
+} from '../../model/HoboRouteParams';
 import { HoboCommentCard } from '../components/HoboCommentCard';
 import { HoboFont, HoboSpace } from '../components/HoboCommon';
 import { HoboStateView } from '../components/HoboStateView';
 import { HoboStatusCard } from '../components/HoboStatusCard';
 
+const DOMAIN: number = 0x0113;
+
 @Component
 export struct HoboSplitDetailView {
   @Prop @Watch('onStatusChanged') statusId: string = '';
+  pathStack: NavPathStack = new NavPathStack();
   onBack: () => void = () => {
     return;
   };
@@ -47,17 +60,17 @@ export struct HoboSplitDetailView {
       const status: HoboStatus | null = await HoboRepo.detail(this.statusId);
       if (status === null) {
         this.errorText = '微博不存在或已删除';
-        this.loading = false;
-        return;
+      } else {
+        status.favorited = HoboRepo.isLocalFavorite(status.id) || status.favorited;
+        this.status = status;
+        this.cardVersion = this.cardVersion + 1;
+        await this.loadComments(true);
       }
-      status.favorited = HoboRepo.isLocalFavorite(status.id) || status.favorited;
-      this.status = status;
-      this.cardVersion = this.cardVersion + 1;
-      await this.loadComments(true);
     } catch (error) {
       this.errorText = HoboRepo.messageOf(error as Error);
+    } finally {
+      this.loading = false;
     }
-    this.loading = false;
   }
 
   private async loadComments(reset: boolean): Promise<void> {
@@ -169,6 +182,112 @@ export struct HoboSplitDetailView {
     this.toast('已复制微博正文');
   }
 
+  private openUser(uid: string): void {
+    if (uid.length === 0) {
+      return;
+    }
+    this.pathStack.pushDestinationByName('HoboProfile', new HoboProfileRouteParam(uid))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboSplitDetailView', 'open user failed: %{public}s', error.message);
+      });
+  }
+
+  private openReplies(comment: HoboComment): void {
+    this.pathStack.pushDestinationByName('HoboReplies', new HoboRepliesRouteParam(
+      this.status.id, this.status.mid, comment.id, comment.user.screenName,
+      comment.text, comment.user.avatar))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboSplitDetailView', 'open replies failed: %{public}s', error.message);
+      });
+  }
+
+  private openImages(index: number): void {
+    const urls: string[] = [];
+    for (let i = 0; i < this.status.pics.length; i++) {
+      urls.push(this.status.pics[i].large.length > 0 ? this.status.pics[i].large : this.status.pics[i].url);
+    }
+    this.pathStack.pushDestinationByName('HoboImageViewer', new HoboImageViewerRouteParam(urls, index))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboSplitDetailView', 'open image failed: %{public}s', error.message);
+      });
+  }
+
+  private openCommentImages(comment: HoboComment, index: number): void {
+    const urls: string[] = [];
+    for (let i = 0; i < comment.pics.length; i++) {
+      urls.push(comment.pics[i].large.length > 0 ? comment.pics[i].large : comment.pics[i].url);
+    }
+    this.pathStack.pushDestinationByName('HoboImageViewer', new HoboImageViewerRouteParam(urls, index))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboSplitDetailView', 'open comment image failed: %{public}s', error.message);
+      });
+  }
+
+  private openRetweetedStatus(): void {
+    const retweeted: HoboStatus | null = this.status.retweeted;
+    if (retweeted === null) {
+      return;
+    }
+    this.pathStack.pushDestinationByName('HoboStatusDetail', new HoboStatusRouteParam(retweeted.id))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboSplitDetailView', 'open retweeted failed: %{public}s', error.message);
+      });
+  }
+
+  private openRetweetedImages(index: number): void {
+    const retweeted: HoboStatus | null = this.status.retweeted;
+    if (retweeted === null) {
+      return;
+    }
+    const urls: string[] = [];
+    for (let i = 0; i < retweeted.pics.length; i++) {
+      urls.push(retweeted.pics[i].large.length > 0 ? retweeted.pics[i].large : retweeted.pics[i].url);
+    }
+    this.pathStack.pushDestinationByName('HoboImageViewer', new HoboImageViewerRouteParam(urls, index))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboSplitDetailView', 'open retweeted image failed: %{public}s', error.message);
+      });
+  }
+
+  private openRetweetedVideo(): void {
+    const retweeted: HoboStatus | null = this.status.retweeted;
+    if (retweeted === null) {
+      return;
+    }
+    const url: string = retweeted.media.streamUrlHd.length > 0
+      ? retweeted.media.streamUrlHd : retweeted.media.streamUrl;
+    if (url.length === 0) {
+      return;
+    }
+    this.pathStack.pushDestinationByName('HoboVideo', new HoboVideoRouteParam(
+      url, retweeted.media.coverUrl, retweeted.textPlain, retweeted.media.streamUrlHd,
+      retweeted.media.streamUrl.length > 0 ? retweeted.media.streamUrl : retweeted.media.mp4_720p))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboSplitDetailView', 'open retweeted video failed: %{public}s', error.message);
+      });
+  }
+
+  private openLink(url: string): void {
+    this.pathStack.pushDestinationByName('HoboWebPage', new HoboWebRouteParam(url, '网页'))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboSplitDetailView', 'open link failed: %{public}s', error.message);
+      });
+  }
+
+  private openVideo(): void {
+    const url: string = this.status.media.streamUrlHd.length > 0
+      ? this.status.media.streamUrlHd : this.status.media.streamUrl;
+    if (url.length === 0) {
+      return;
+    }
+    this.pathStack.pushDestinationByName('HoboVideo', new HoboVideoRouteParam(
+      url, this.status.media.coverUrl, this.status.textPlain, this.status.media.streamUrlHd,
+      this.status.media.streamUrl.length > 0 ? this.status.media.streamUrl : this.status.media.mp4_720p))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboSplitDetailView', 'open video failed: %{public}s', error.message);
+      });
+  }
+
   @Builder
   leftPane() {
     Column() {
@@ -214,16 +333,31 @@ export struct HoboSplitDetailView {
                 return;
               },
               onOpenUser: () => {
-                return;
+                this.openUser(this.status.user.id);
               },
               onOpenImage: (index: number) => {
-                return;
+                this.openImages(index);
               },
               onOpenVideo: () => {
-                return;
+                this.openVideo();
               },
               onOpenLink: (url: string) => {
-                return;
+                this.openLink(url);
+              },
+              onOpenRetweeted: () => {
+                this.openRetweetedStatus();
+              },
+              onOpenRetweetedUser: () => {
+                const retweeted: HoboStatus | null = this.status.retweeted;
+                if (retweeted !== null) {
+                  this.openUser(retweeted.user.id);
+                }
+              },
+              onOpenRetweetedImage: (index: number) => {
+                this.openRetweetedImages(index);
+              },
+              onOpenRetweetedVideo: () => {
+                this.openRetweetedVideo();
               },
               onLike: () => {
                 this.toggleLike();
@@ -299,7 +433,7 @@ export struct HoboSplitDetailView {
               HoboCommentCard({
                 comment: comment,
                 onOpenUser: () => {
-                  return;
+                  this.openUser(comment.user.id);
                 },
                 onReply: () => {
                   return;
@@ -308,7 +442,10 @@ export struct HoboSplitDetailView {
                   this.toggleCommentLike(comment);
                 },
                 onOpen: () => {
-                  return;
+                  this.openReplies(comment);
+                },
+                onOpenImage: (index: number) => {
+                  this.openCommentImages(comment, index);
                 }
               })
             }

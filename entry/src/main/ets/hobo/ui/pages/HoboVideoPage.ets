@@ -5,6 +5,7 @@ import { fileIo } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { HoboVideoRouteParam } from '../../model/HoboRouteParams';
+import { HoboTopBar } from '../components/HoboCommon';
 
 @Component
 export struct HoboVideoPage {
@@ -40,11 +41,11 @@ export struct HoboVideoPage {
     try {
       const windowClass = context.windowStage.getMainWindowSync();
       if (this.fullscreen) {
-        await this.controller.exitFullscreen();
+        this.controller.exitFullscreen();
         await windowClass.setPreferredOrientation(window.Orientation.PORTRAIT);
         this.fullscreen = false;
       } else {
-        await this.controller.requestFullscreen(true);
+        this.controller.requestFullscreen(true);
         await windowClass.setPreferredOrientation(window.Orientation.LANDSCAPE);
         this.fullscreen = true;
       }
@@ -84,8 +85,11 @@ export struct HoboVideoPage {
       const helper: photoAccessHelper.PhotoAccessHelper = photoAccessHelper.getPhotoAccessHelper(context);
       const uri: string = await helper.createAsset(photoAccessHelper.PhotoType.VIDEO, 'mp4');
       const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
-      await fileIo.write(file.fd, data);
-      await fileIo.close(file.fd);
+      try {
+        await fileIo.write(file.fd, data);
+      } finally {
+        await fileIo.close(file.fd);
+      }
       this.toast('视频已保存到相册');
     } catch (error) {
       const err: BusinessError = error as BusinessError;
@@ -119,6 +123,12 @@ export struct HoboVideoPage {
   build() {
     NavDestination() {
       Column() {
+        HoboTopBar({
+          barTitle: '视频',
+          backAction: () => {
+            this.pathStack.pop();
+          }
+        })
         if (this.currentUrl().length === 0) {
           Text('视频地址为空')
             .fontSize(14)
@@ -212,7 +222,7 @@ export struct HoboVideoPage {
       .height('100%')
       .backgroundColor($r('app.color.hobo_bg'))
     }
-    .title('视频')
+    .hideTitleBar(true)
     .backgroundColor($r('app.color.hobo_bg'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;

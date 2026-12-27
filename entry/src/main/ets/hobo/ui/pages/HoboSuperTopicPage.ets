@@ -161,6 +161,26 @@ export struct HoboSuperTopicPage {
                   onOpenImage: (index: number) => this.openImages(status, index),
                   onOpenVideo: () => this.openVideo(status),
                   onOpenLink: (url: string) => this.openLink(url),
+                  onOpenRetweeted: () => {
+                    if (status.retweeted !== null) {
+                      this.openStatus(status.retweeted.id);
+                    }
+                  },
+                  onOpenRetweetedUser: () => {
+                    if (status.retweeted !== null) {
+                      this.openUser(status.retweeted.user.id);
+                    }
+                  },
+                  onOpenRetweetedImage: (index: number) => {
+                    if (status.retweeted !== null) {
+                      this.openImages(status.retweeted, index);
+                    }
+                  },
+                  onOpenRetweetedVideo: () => {
+                    if (status.retweeted !== null) {
+                      this.openVideo(status.retweeted);
+                    }
+                  },
                   onLike: () => {
                     return;
                   },

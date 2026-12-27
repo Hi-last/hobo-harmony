@@ -14,6 +14,7 @@ export struct HoboSuperTopicHubPage {
   @State segment: number = 0;
   @State keyword: string = '';
   @StorageLink('hoboAccentColor') accent: string = '#FF8200';
+  @StorageProp('hoboSafeTop') safeTop: number = 0;
   private pathStack: NavPathStack = new NavPathStack();
 
   private async load(): Promise<void> {
@@ -164,8 +165,8 @@ export struct HoboSuperTopicHubPage {
         })
     }
     .width('100%')
-    .height(56)
-    .padding({ left: HoboSpace.PAGE, right: HoboSpace.PAGE })
+    .height(56 + this.safeTop)
+    .padding({ left: HoboSpace.PAGE, right: HoboSpace.PAGE, top: this.safeTop })
     .alignItems(VerticalAlign.Center)
     .backgroundColor($r('app.color.hobo_top_bar'))
   }

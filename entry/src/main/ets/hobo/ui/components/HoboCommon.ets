@@ -82,15 +82,20 @@ export struct HoboSectionHeader {
 @Component
 export struct HoboGroupCard {
   @BuilderParam cardContent: () => void;
+  horizontalMargin: number = 0;
 
   build() {
     Column() {
-      this.cardContent()
+      Column() {
+        this.cardContent()
+      }
+      .width('100%')
+      .borderRadius(HoboRadius.CARD)
+      .backgroundColor($r('app.color.hobo_surface'))
+      .clip(true)
     }
     .width('100%')
-    .borderRadius(HoboRadius.CARD)
-    .backgroundColor($r('app.color.hobo_surface'))
-    .clip(true)
+    .padding({ left: this.horizontalMargin, right: this.horizontalMargin })
   }
 }
 

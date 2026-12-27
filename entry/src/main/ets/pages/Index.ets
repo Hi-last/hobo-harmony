@@ -10,6 +10,7 @@ import { HoboSettings } from '../hobo/data/HoboSettings';
 import { HoboStore } from '../hobo/data/HoboStore';
 import { HoboPalette } from '../hobo/utils/HoboPalette';
 import { HoboTheme } from '../hobo/utils/HoboTheme';
+import { HoboStatusRouteParam } from '../hobo/model/HoboRouteParams';
 import { HoboLoginView } from '../hobo/ui/pages/HoboLoginView';
 import { HoboMainTabs } from '../hobo/ui/shell/HoboMainTabs';
 import { HoboTabletShell } from '../hobo/ui/shell/HoboTabletShell';
@@ -24,15 +25,48 @@ struct Index {
   @StorageLink('hoboLoggedIn') @Watch('onAuthChanged') loggedIn: boolean = false;
   @StorageLink('hoboBackgroundUri') backgroundUri: string = '';
   @StorageLink('hoboBackgroundBlur') backgroundBlur: number = 0;
+  @StorageProp('hoboTabletDetailId') tabletDetailId: string = '';
   private pathStack: NavPathStack = new NavPathStack();
+  private tabletStack: NavPathStack | null = null;
   private mainWindow: window.Window | null = null;
+  private destroyed: boolean = false;
 
   aboutToAppear(): void {
+    this.destroyed = false;
+    AppStorage.setOrCreate('hoboTabletDetailId', '');
+    if (AppStorage.get<number>('hoboShellIndex') === undefined) {
+      AppStorage.setOrCreate('hoboShellIndex', 0);
+    }
+    if (AppStorage.get<string>('hoboFeedTab') === undefined) {
+      AppStorage.setOrCreate('hoboFeedTab', 'follow');
+    }
+    if (AppStorage.get<number>('hoboDiscoverBoard') === undefined) {
+      AppStorage.setOrCreate('hoboDiscoverBoard', 1);
+    }
+    if (AppStorage.get<string>('hoboMyTab') === undefined) {
+      AppStorage.setOrCreate('hoboMyTab', 'about');
+    }
+    if (AppStorage.get<number>('hoboMsgTab') === undefined) {
+      AppStorage.setOrCreate('hoboMsgTab', 0);
+    }
+    if (AppStorage.get<number>('hoboMsgSubTab') === undefined) {
+      AppStorage.setOrCreate('hoboMsgSubTab', 0);
+    }
     this.bootstrap();
     this.watchWindowSize();
   }
 
+  onBackPress(): boolean {
+    if (this.isTablet && this.tabletDetailId.length > 0) {
+      AppStorage.setOrCreate('hoboTabletDetailId', '');
+      return true;
+    }
+    return false;
+  }
+
   aboutToDisappear(): void {
+    this.destroyed = true;
+    HoboNotifier.stop();
     if (this.mainWindow !== null) {
       try {
         this.mainWindow.off('windowSizeChange');
@@ -47,6 +81,9 @@ struct Index {
     try {
       window.getLastWindow(this.getUIContext().getHostContext() as common.UIAbilityContext)
         .then((win: window.Window) => {
+          if (this.destroyed) {
+            return;
+          }
           this.mainWindow = win;
           this.refreshSafeInsets(win);
           win.on('windowSizeChange', (size: window.Size) => {
@@ -82,9 +119,33 @@ struct Index {
     const mode: string = HoboSettings.load().tabletMode;
     const tablet: boolean = mode === 'tablet' || (mode !== 'phone' && widthVp >= 840);
     if (tablet !== this.isTablet) {
+      if (!tablet) {
+        this.carryTabletPageToPhone();
+      }
       this.isTablet = tablet;
     }
     AppStorage.setOrCreate('hoboWindowWidth', widthVp);
+  }
+
+  private carryTabletPageToPhone(): void {
+    const detailId: string = AppStorage.get<string>('hoboTabletDetailId') ?? '';
+    if (detailId.length > 0) {
+      this.pathStack.pushPathByName('HoboStatusDetail', new HoboStatusRouteParam(detailId), false);
+      AppStorage.setOrCreate('hoboTabletDetailId', '');
+    }
+    const stack: NavPathStack | null = this.tabletStack;
+    if (stack === null) {
+      return;
+    }
+    const names: string[] = stack.getAllPathName();
+    for (let i = 0; i < names.length; i++) {
+      const raw: Object | undefined = stack.getParamByIndex(i) as Object | undefined;
+      this.pathStack.pushPathByName(names[i], raw === undefined ? null : raw, false);
+    }
+    if (names.length > 0) {
+      stack.clear();
+    }
+    this.tabletStack = null;
   }
 
   onAuthChanged(): void {
@@ -118,8 +179,6 @@ struct Index {
         HoboPalette.fromHsv(settings.hue, settings.saturation, settings.brightness));
       AppStorage.setOrCreate('hoboBackgroundUri', settings.backgroundUri);
       AppStorage.setOrCreate('hoboBackgroundBlur', settings.backgroundBlur);
-      AppStorage.setOrCreate('hoboGlassLevel', settings.glassLevel);
-      AppStorage.setOrCreate('hoboBottomGlass', settings.bottomGlass);
       AppStorage.setOrCreate('hoboWaterfallMode', settings.waterfallMode);
       AppStorage.setOrCreate('hoboAutoHideBars', settings.autoHideBars);
       const displayInfo: display.Display = display.getDefaultDisplaySync();
@@ -187,7 +246,11 @@ struct Index {
         } else if (!this.loggedIn) {
           HoboLoginView({ onLoginSuccess: () => this.onLoginSuccess(), pathStack: this.pathStack })
         } else if (this.isTablet) {
-          HoboTabletShell()
+          HoboTabletShell({
+            onStackReady: (stack: NavPathStack) => {
+              this.tabletStack = stack;
+            }
+          })
         } else {
           HoboMainTabs({ pathStack: this.pathStack })
         }

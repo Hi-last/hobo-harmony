@@ -23,6 +23,14 @@ export struct HoboStatusCard {
   };
   onOpenLink: (url: string) => void = () => {
   };
+  onOpenRetweeted: () => void = () => {
+  };
+  onOpenRetweetedUser: () => void = () => {
+  };
+  onOpenRetweetedImage: (index: number) => void = () => {
+  };
+  onOpenRetweetedVideo: () => void = () => {
+  };
   onLike: () => void = () => {
   };
   onComment: () => void = () => {
@@ -38,6 +46,16 @@ export struct HoboStatusCard {
 
   private scaled(base: number): number {
     return base * this.fontScale / 100;
+  }
+
+  private hasRetweetedVideo(): boolean {
+    const retweeted = this.status.retweeted;
+    return retweeted !== null && retweeted.media.streamUrl.length > 0;
+  }
+
+  private retweetedCover(): string {
+    const retweeted = this.status.retweeted;
+    return retweeted === null ? '' : retweeted.media.coverUrl;
   }
 
   @Builder
@@ -112,6 +130,36 @@ export struct HoboStatusCard {
   }
 
   @Builder
+  retweetVideoBlock() {
+    if (this.hasRetweetedVideo()) {
+      Stack({ alignContent: Alignment.Center }) {
+        Image(this.retweetedCover())
+          .width('100%')
+          .height(150)
+          .objectFit(ImageFit.Cover)
+          .borderRadius(HoboRadius.MEDIA)
+          .backgroundColor($r('app.color.hobo_bg_secondary'))
+        Column() {
+          Text('▶')
+            .fontSize(22)
+            .fontColor(Color.White)
+            .margin({ left: 3 })
+        }
+        .width(58)
+        .height(58)
+        .borderRadius(29)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor('#4D000000')
+        .border({ width: 1, color: '#66FFFFFF' })
+      }
+      .width('100%')
+      .onClick(() => {
+        this.onOpenRetweetedVideo();
+      })
+    }
+  }
+
+  @Builder
   retweetBlock() {
     if (this.status.retweeted !== null) {
       Column({ space: 6 }) {
@@ -120,7 +168,12 @@ export struct HoboStatusCard {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.accent)
           .width('100%')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
           .textAlign(TextAlign.Start)
+          .onClick(() => {
+            this.onOpenRetweetedUser();
+          })
         HoboRichText({
           textHtml: this.status.retweeted.text,
           fontSizeValue: this.scaled(16),
@@ -132,16 +185,21 @@ export struct HoboStatusCard {
           HoboImageGrid({
             pics: this.status.retweeted.pics,
             onOpen: (index: number) => {
-              this.onOpenImage(index);
+              this.onOpenRetweetedImage(index);
             }
           })
         }
+        this.retweetVideoBlock()
       }
       .width('100%')
       .padding(12)
       .borderRadius(HoboRadius.BLOCK)
       .backgroundColor($r('app.color.hobo_bg'))
       .margin({ top: 2 })
+      .clip(true)
+      .onClick(() => {
+        this.onOpenRetweeted();
+      })
     }
   }
 
@@ -151,7 +209,7 @@ export struct HoboStatusCard {
       Stack({ alignContent: Alignment.Center }) {
         Image(this.status.media.coverUrl)
           .width('100%')
-          .height(190)
+          .height(150)
           .objectFit(ImageFit.Cover)
           .borderRadius(HoboRadius.MEDIA)
           .backgroundColor($r('app.color.hobo_bg'))
@@ -201,6 +259,8 @@ export struct HoboStatusCard {
         .fontSize(this.scaled(15))
         .fontColor(active ? this.accent : $r('app.color.hobo_text'))
     }
+    .layoutWeight(1)
+    .justifyContent(FlexAlign.Center)
     .onClick(action)
   }
 
@@ -222,14 +282,9 @@ export struct HoboStatusCard {
       this.detailAction($r('sys.symbol.bookmark'), '收藏', '', this.status.favorited, () => {
         this.onFavorite();
       })
-      Text('…')
-        .fontSize(22)
-        .fontWeight(FontWeight.Bold)
-        .fontColor($r('app.color.hobo_text_tertiary'))
     }
     .width('100%')
-    .height(38)
-    .justifyContent(FlexAlign.SpaceBetween)
+    .height(40)
     .margin({ top: 2 })
   }
 
@@ -294,6 +349,7 @@ export struct HoboStatusCard {
     .padding(HoboSpace.CARD_PAD)
     .borderRadius(HoboRadius.CARD)
     .backgroundColor($r('app.color.hobo_surface'))
+    .clip(true)
     .onClick(() => {
       this.onOpenStatus();
     })

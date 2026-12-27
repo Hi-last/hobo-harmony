@@ -27,6 +27,26 @@ class HoboIdBody {
   }
 }
 
+class HoboPhotoFallback {
+  index: number = 0;
+  mid: string = '';
+
+  constructor(index: number, mid: string) {
+    this.index = index;
+    this.mid = mid;
+  }
+}
+
+class HoboPhotoFallbackResult {
+  index: number = 0;
+  urls: string[] = [];
+
+  constructor(index: number, urls: string[]) {
+    this.index = index;
+    this.urls = urls;
+  }
+}
+
 export class HoboApi {
   private static specialGid: string = '';
   private static specialGidAt: number = 0;
@@ -429,6 +449,26 @@ export class HoboApi {
     return HoboApi.container(containerId, cookie, cursor, 1);
   }
 
+  private static async photoFallback(entry: HoboPhotoFallback,
+    mobileCookie: string): Promise<HoboPhotoFallbackResult> {
+    const urls: string[] = [];
+    try {
+      const detail: HoboStatus | null = await HoboApi.statusDetail(entry.mid, mobileCookie);
+      if (detail !== null) {
+        for (let picIndex = 0; picIndex < detail.pics.length; picIndex++) {
+          const pic = detail.pics[picIndex];
+          const url: string = pic.large.length > 0 ? pic.large : pic.url;
+          if (url.length > 0) {
+            urls.push(url);
+          }
+        }
+      }
+    } catch (error) {
+      return new HoboPhotoFallbackResult(entry.index, []);
+    }
+    return new HoboPhotoFallbackResult(entry.index, urls);
+  }
+
   static async userPhotos(uid: string, cursor: string, cookie: string, mobileCookie: string): Promise<HoboPhotoPage> {
     const page: HoboPhotoPage = new HoboPhotoPage();
     let path: string = '/ajax/profile/getImageWall?uid=' + encodeURIComponent(uid);
@@ -446,7 +486,10 @@ export class HoboApi {
     const data: Record<string, Object> | null = HoboJson.obj(root, 'data');
     if (data !== null) {
       const list: Object[] = HoboJson.arr(data, 'list');
+      const slots: string[][] = [];
+      const fallbacks: HoboPhotoFallback[] = [];
       for (let index = 0; index < list.length; index++) {
+        slots.push([]);
         const raw: Record<string, Object> | null = HoboJson.objFrom(list[index]);
         if (raw === null) {
           continue;
@@ -466,7 +509,7 @@ export class HoboApi {
           ]);
         }
         if (directUrl.length > 0) {
-          page.items.push(directUrl);
+          slots[index].push(directUrl);
           continue;
         }
         const mid: string = HoboJson.firstNonEmpty([
@@ -475,20 +518,24 @@ export class HoboApi {
           HoboJson.str(raw, 'id')
         ]);
         if (mid.length > 0) {
-          try {
-            const detail: HoboStatus | null = await HoboApi.statusDetail(mid, mobileCookie);
-            if (detail !== null) {
-              for (let picIndex = 0; picIndex < detail.pics.length; picIndex++) {
-                const pic = detail.pics[picIndex];
-                const url: string = pic.large.length > 0 ? pic.large : pic.url;
-                if (url.length > 0) {
-                  page.items.push(url);
-                }
-              }
-            }
-          } catch (error) {
-            continue;
-          }
+          fallbacks.push(new HoboPhotoFallback(index, mid));
+        }
+      }
+      const batchSize: number = 5;
+      for (let start = 0; start < fallbacks.length; start += batchSize) {
+        const batch: HoboPhotoFallback[] = fallbacks.slice(start, start + batchSize);
+        const tasks: Promise<HoboPhotoFallbackResult>[] = [];
+        for (let i = 0; i < batch.length; i++) {
+          tasks.push(HoboApi.photoFallback(batch[i], mobileCookie));
+        }
+        const results: HoboPhotoFallbackResult[] = await Promise.all(tasks);
+        for (let i = 0; i < results.length; i++) {
+          slots[results[i].index] = results[i].urls;
+        }
+      }
+      for (let index = 0; index < slots.length; index++) {
+        for (let urlIndex = 0; urlIndex < slots[index].length; urlIndex++) {
+          page.items.push(slots[index][urlIndex]);
         }
       }
       const sinceId: string = HoboJson.firstNonEmpty([
@@ -498,6 +545,9 @@ export class HoboApi {
       if (sinceId.length > 0 && sinceId !== '0') {
         page.cursor = sinceId;
         page.hasMore = true;
+      } else {
+        page.cursor = null;
+        page.hasMore = false;
       }
     }
     if (page.items.length === 0) {
@@ -514,6 +564,8 @@ export class HoboApi {
           }
         }
         page.items = urls;
+        page.cursor = null;
+        page.hasMore = false;
       } catch (error) {
         page.items = [];
       }
@@ -726,40 +778,103 @@ export class HoboApi {
     return HoboJson.str(HoboApi.parseObject(text), 'ok') === '1';
   }
 
-  static async favoriteList(uid: string, page: number, cookie: string): Promise<HoboFeedPage> {
+  static async favoriteList(uid: string, page: number, cookie: string,
+    known?: Set<string>): Promise<HoboFeedPage> {
     const path: string = '/ajax/favorites/all_fav?uid=' + encodeURIComponent(uid) +
       '&page=' + page.toString();
     const headers: Record<string, string> = HoboApi.desktopHeaders('https://weibo.com/fav');
     const text: string = await HoboHttpClient.get('weibo.com', path, cookie, headers);
     const root: Record<string, Object> = HoboApi.parseObject(text);
+    const okValue: Object | undefined = root['ok'];
+    if (okValue !== undefined && okValue !== null) {
+      const okText: string = typeof okValue === 'number' ? okValue.toString()
+        : (typeof okValue === 'string' ? okValue : '');
+      if (okText.length > 0 && okText !== '1') {
+        const why: string = HoboJson.firstNonEmpty([
+          HoboJson.str(root, 'msg'),
+          HoboJson.str(root, 'message'),
+          '收藏没拉到'
+        ]);
+        throw new HoboApiError(0, why);
+      }
+    }
     const data: Record<string, Object> | null = HoboJson.obj(root, 'data');
+    const dataValue: Object | undefined = root['data'];
     let list: Object[] = [];
-    if (data !== null) {
-      list = HoboJson.arr(data, 'list');
-      if (list.length === 0) {
-        list = HoboJson.arr(data, 'statuses');
-      }
-      if (list.length === 0) {
-        list = HoboJson.arr(data, 'favorites');
-      }
-      if (list.length === 0 && Array.isArray(data)) {
-        list = data as Object[];
+    let hasEntries: boolean = false;
+    if (Array.isArray(dataValue)) {
+      list = dataValue as Object[];
+      hasEntries = true;
+    }
+    if (!hasEntries && data !== null) {
+      const keys: string[] = ['statuses', 'list', 'favorites', 'data'];
+      for (let keyIndex = 0; keyIndex < keys.length; keyIndex++) {
+        const value: Object | undefined = data[keys[keyIndex]];
+        if (Array.isArray(value)) {
+          list = value as Object[];
+          hasEntries = true;
+          break;
+        }
       }
     }
-    if (list.length === 0) {
-      list = HoboJson.arr(root, 'statuses');
+    if (!hasEntries) {
+      const rootStatuses: Object | undefined = root['statuses'];
+      if (Array.isArray(rootStatuses)) {
+        list = rootStatuses as Object[];
+        hasEntries = true;
+      }
     }
+    if (!hasEntries) {
+      const why: string = HoboJson.firstNonEmpty([
+        HoboJson.str(root, 'msg'),
+        HoboJson.str(root, 'message'),
+        '返回结构无法识别'
+      ]);
+      throw new HoboApiError(0, '收藏没拉到：' + why);
+    }
+    const knownIds: Set<string> = known !== undefined ? known : new Set<string>();
+    const seen: Set<string> = new Set<string>();
     const result: HoboFeedPage = new HoboFeedPage();
+    let skipped: number = 0;
     for (let index = 0; index < list.length; index++) {
       const raw: Record<string, Object> | null = HoboJson.objFrom(list[index]);
       if (raw === null) {
+        skipped++;
         continue;
       }
-      const statusRaw: Record<string, Object> | null = HoboJson.obj(raw, 'status');
-      result.items.push(HoboStatusParser.parseStatus(statusRaw !== null ? statusRaw : raw));
+      let statusRaw: Record<string, Object> | null = HoboJson.obj(raw, 'mblog');
+      if (statusRaw === null) {
+        statusRaw = HoboJson.obj(raw, 'status');
+      }
+      if (statusRaw === null) {
+        statusRaw = raw;
+      }
+      const parsed: HoboStatus = HoboStatusParser.parseStatus(statusRaw);
+      if (parsed.id.length === 0) {
+        skipped++;
+        continue;
+      }
+      if (seen.has(parsed.id)) {
+        continue;
+      }
+      seen.add(parsed.id);
+      parsed.favorited = true;
+      result.items.push(parsed);
     }
-    result.hasMore = result.items.length > 0;
-    result.cursor = result.items.length > 0 ? 'page:' + (page + 1).toString() : null;
+    let repeated: boolean = list.length > 0 && result.items.length > 0;
+    if (repeated) {
+      for (let index = 0; index < result.items.length; index++) {
+        if (!knownIds.has(result.items[index].id)) {
+          repeated = false;
+          break;
+        }
+      }
+    }
+    result.rawCount = list.length;
+    result.skipped = skipped;
+    result.repeated = repeated;
+    result.hasMore = list.length > 0 && !repeated;
+    result.cursor = result.hasMore ? 'page:' + (page + 1).toString() : null;
     return result;
   }
 

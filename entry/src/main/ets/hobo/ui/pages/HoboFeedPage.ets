@@ -15,11 +15,15 @@ import {
   HoboVideoRouteParam,
   HoboWebRouteParam
 } from '../../model/HoboRouteParams';
+import { HoboFormat } from '../../utils/HoboFormat';
+import { HoboAvatar } from '../components/HoboAvatar';
 import { HoboPillChip } from '../components/HoboCommon';
+import { HoboRichText } from '../components/HoboRichText';
 import { HoboStateView } from '../components/HoboStateView';
 import { HoboStatusCard } from '../components/HoboStatusCard';
 
 const DOMAIN: number = 0x0111;
+const FEED_OFFSETS: Map<string, number> = new Map<string, number>();
 
 @Component
 export struct HoboFeedPage {
@@ -38,8 +42,8 @@ export struct HoboFeedPage {
   @StorageProp('hoboSafeTop') safeTop: number = 0;
   @StorageProp('hoboSafeBottom') safeBottom: number = 0;
   @StorageLink('hoboWaterfallMode') waterfallMode: boolean = false;
-  @StorageProp('hoboWindowWidth') windowWidth: number = 360;
-  @State currentTab: string = 'follow';
+  @StorageProp('hoboWindowWidth') @Watch('onWindowWidthChanged') windowWidth: number = 360;
+  @StorageLink('hoboFeedTab') currentTab: string = 'follow';
   @State tabs: string[] = ['follow', 'recommend', 'circle', 'special', 'favorites', 'nearby'];
   @State refreshing: boolean = false;
   @State loading: boolean = false;
@@ -47,8 +51,48 @@ export struct HoboFeedPage {
   @State hasMore: boolean = true;
   @State itemCount: number = 0;
   @State groups: HoboGroup[] = [];
+  @State slideX: number = 0;
+  @State slideAlpha: number = 1;
   private controllers: Map<string, HoboFeedController> = new Map<string, HoboFeedController>();
+  private feedScroller: Scroller = new Scroller();
   private swipeAt: number = 0;
+  private offsetTimer: number = -1;
+  private slideTimer: number = -1;
+
+  private offsetKey(): string {
+    return this.currentTab + '|' + (this.waterfallMode ? 'w' : 'l');
+  }
+
+  private rememberOffset(): void {
+    const offset: number = this.feedScroller.currentOffset().yOffset;
+    if (offset > 0) {
+      FEED_OFFSETS.set(this.offsetKey(), offset);
+    } else {
+      FEED_OFFSETS.delete(this.offsetKey());
+    }
+  }
+
+  private restoreOffset(delay: number): void {
+    const saved: number = FEED_OFFSETS.get(this.offsetKey()) ?? 0;
+    if (saved <= 0) {
+      return;
+    }
+    if (this.offsetTimer >= 0) {
+      clearTimeout(this.offsetTimer);
+    }
+    this.offsetTimer = setTimeout(() => {
+      this.offsetTimer = -1;
+      this.feedScroller.scrollTo({
+        xOffset: 0,
+        yOffset: saved,
+        animation: { duration: 0, curve: Curve.Linear }
+      });
+    }, delay);
+  }
+
+  onWindowWidthChanged(): void {
+    this.restoreOffset(150);
+  }
 
   private allTabKeys(): string[] {
     return ['follow', 'recommend', 'circle', 'special', 'favorites', 'nearby'];
@@ -132,6 +176,17 @@ export struct HoboFeedPage {
     this.loadGroups();
   }
 
+  aboutToDisappear(): void {
+    if (this.offsetTimer >= 0) {
+      clearTimeout(this.offsetTimer);
+      this.offsetTimer = -1;
+    }
+    if (this.slideTimer >= 0) {
+      clearTimeout(this.slideTimer);
+      this.slideTimer = -1;
+    }
+  }
+
   onVisibleTabsChanged(): void {
     this.loadVisibleTabs();
     this.chromeVisible = true;
@@ -193,13 +248,38 @@ export struct HoboFeedPage {
     }
   }
 
+  private settleSlide(): void {
+    this.getUIContext().animateTo({ duration: 200, curve: Curve.FastOutSlowIn }, () => {
+      this.slideX = 0;
+      this.slideAlpha = 1;
+    });
+  }
+
   private shiftTab(step: number): void {
     const list: string[] = this.tabs;
     const index: number = list.indexOf(this.currentTab);
     const next: number = index + step;
-    if (index >= 0 && next >= 0 && next < list.length) {
-      this.switchTab(list[next]);
+    if (index < 0 || next < 0 || next >= list.length) {
+      this.settleSlide();
+      return;
     }
+    const target: string = list[next];
+    this.getUIContext().animateTo({ duration: 150, curve: Curve.EaseIn }, () => {
+      this.slideX = step > 0 ? -90 : 90;
+      this.slideAlpha = 0.2;
+    });
+    if (this.slideTimer >= 0) {
+      clearTimeout(this.slideTimer);
+    }
+    this.slideTimer = setTimeout(() => {
+      this.slideTimer = -1;
+      this.switchTab(target);
+      this.slideX = step > 0 ? 90 : -90;
+      this.getUIContext().animateTo({ duration: 220, curve: Curve.FastOutSlowIn }, () => {
+        this.slideX = 0;
+        this.slideAlpha = 1;
+      });
+    }, 150);
   }
 
   onNearbyChanged(): void {
@@ -211,6 +291,17 @@ export struct HoboFeedPage {
   }
 
   onFeedRefreshRequested(): void {
+    this.chromeVisible = true;
+    FEED_OFFSETS.delete(this.offsetKey());
+    try {
+      this.feedScroller.scrollTo({
+        xOffset: 0,
+        yOffset: 0,
+        animation: { duration: 0, curve: Curve.Linear }
+      });
+    } catch (error) {
+      hilog.warn(DOMAIN, 'HoboFeedPage', 'scroll top failed');
+    }
     this.refresh();
   }
 
@@ -611,7 +702,7 @@ export struct HoboFeedPage {
     return '';
   }
 
-  private cardRatio(status: HoboStatus): number {
+  private cardMediaRatio(status: HoboStatus): number {
     let width: number = 0;
     let height: number = 0;
     if (status.pics.length > 0) {
@@ -625,13 +716,34 @@ export struct HoboFeedPage {
       return 1.3;
     }
     const ratio: number = width / height;
-    if (ratio < 1.05) {
-      return 1.05;
+    if (ratio < 0.65) {
+      return 0.65;
     }
     if (ratio > 1.6) {
       return 1.6;
     }
     return ratio;
+  }
+
+  private cardMediaWidth(status: HoboStatus): string {
+    const ratio: number = this.cardMediaRatio(status);
+    if (ratio >= 1.2) {
+      return '100%';
+    }
+    if (ratio >= 0.9) {
+      return '78%';
+    }
+    return '62%';
+  }
+
+  private durationText(raw: number): string {
+    let total: number = Math.floor(raw);
+    if (total >= 10000) {
+      total = Math.floor(total / 1000);
+    }
+    const minutes: number = Math.floor(total / 60);
+    const seconds: number = total % 60;
+    return minutes.toString() + ':' + (seconds < 10 ? '0' : '') + seconds.toString();
   }
 
   private waterfallColumns(): string {
@@ -644,116 +756,206 @@ export struct HoboFeedPage {
     return '1fr 1fr';
   }
 
+  private waterfallColumnCount(): number {
+    if (this.waterfallMode && this.windowWidth >= 840) {
+      return this.windowWidth >= 1100 ? 4 : 3;
+    }
+    return 2;
+  }
+
   @Builder
-  waterfallCard(status: HoboStatus) {
-    Column({ space: 4 }) {
-      Text(status.textPlain.length > 0 ? status.textPlain : ' ')
-        .fontSize(12)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.hobo_text'))
-        .maxLines(2)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .width('100%')
-        .height(34)
-        .textAlign(TextAlign.Start)
-
-      Stack({ alignContent: Alignment.BottomStart }) {
-        if (this.cardCoverUrl(status).length > 0) {
-          Image(this.cardCoverUrl(status))
-            .width('100%')
-            .height(136)
-            .objectFit(ImageFit.Cover)
-            .backgroundColor($r('app.color.hobo_bg_secondary'))
-          if (status.media.streamUrl.length > 0) {
-            Row() {
-              Text('▶')
-                .fontSize(14)
-                .fontColor(Color.White)
-            }
-            .width(32)
-            .height(32)
-            .borderRadius(16)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor('#66000000')
-            .margin({ left: 8, bottom: 8 })
-          }
-        } else {
-          Column() {
-            Text(status.retweeted !== null ? '@' + status.retweeted.user.screenName : '微博')
-              .fontSize(13)
-              .fontColor($r('app.color.hobo_text_secondary'))
-              .maxLines(2)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
+  waterfallMedia(status: HoboStatus) {
+    if (this.cardCoverUrl(status).length > 0) {
+      Stack({ alignContent: Alignment.Center }) {
+        Image(this.cardCoverUrl(status))
           .width('100%')
-          .height(136)
+          .height('100%')
+          .objectFit(ImageFit.Cover)
+        if (status.media.streamUrl.length > 0) {
+          Column() {
+            Text('▶')
+              .fontSize(16)
+              .fontColor(Color.White)
+              .margin({ left: 2 })
+          }
+          .width(34)
+          .height(34)
+          .borderRadius(17)
           .justifyContent(FlexAlign.Center)
-          .padding(8)
-          .backgroundColor($r('app.color.hobo_bg_secondary'))
-        }
-      }
-      .width('100%')
-      .height(136)
-      .borderRadius(12)
-      .clip(true)
+          .backgroundColor('#4D000000')
 
-      Row({ space: 4 }) {
-        if (status.user.avatar.length > 0) {
-          Image(status.user.avatar)
-            .width(14)
-            .height(14)
-            .borderRadius(7)
-            .objectFit(ImageFit.Cover)
-        }
-        Text(status.user.screenName.length > 0 ? status.user.screenName : '微博')
-          .fontSize(11)
-          .fontColor($r('app.color.hobo_text_secondary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1)
-          .textAlign(TextAlign.Start)
-          .onClick(() => this.openUser(status.user.id))
-        Row({ space: 2 }) {
-          SymbolGlyph(status.liked ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'))
-            .fontSize(11)
-            .fontColor([status.liked ? this.accent : $r('app.color.hobo_text_tertiary')])
-          Text(status.attitudesCount > 0 ? status.attitudesCount.toString() : '')
-            .fontSize(11)
-            .fontColor($r('app.color.hobo_text_tertiary'))
+          if (status.media.duration > 0) {
+            Row() {
+              Text(this.durationText(status.media.duration))
+                .fontSize(10)
+                .fontColor(Color.White)
+                .backgroundColor('#66000000')
+                .borderRadius(6)
+                .padding({ left: 5, right: 5, top: 2, bottom: 2 })
+            }
+            .width('100%')
+            .height('100%')
+            .justifyContent(FlexAlign.End)
+            .alignItems(VerticalAlign.Bottom)
+            .padding(6)
+            .hitTestBehavior(HitTestMode.None)
+          }
         }
       }
-      .width('100%')
-      .padding({ bottom: 2 })
+      .width(this.cardMediaWidth(status))
+      .aspectRatio(this.cardMediaRatio(status))
+      .borderRadius(10)
+      .clip(true)
+      .backgroundColor($r('app.color.hobo_bg_secondary'))
+      .onClick(() => {
+        if (status.media.streamUrl.length > 0) {
+          this.openVideo(status);
+        } else if (status.pics.length > 0) {
+          this.openImages(status.pics, 0);
+        } else {
+          this.openStatus(status.id);
+        }
+      })
+    }
+  }
+
+  @Builder
+  waterfallAction(icon: Resource, count: string, active: boolean, action: () => void) {
+    Row({ space: 4 }) {
+      SymbolGlyph(icon)
+        .fontSize(16)
+        .fontColor([active ? this.accent : $r('app.color.hobo_text_secondary')])
+      if (count.length > 0) {
+        Text(count)
+          .fontSize(11)
+          .fontColor(active ? this.accent : $r('app.color.hobo_text_secondary'))
+      }
+    }
+    .onClick(action)
+  }
+
+  @Builder
+  waterfallActions(status: HoboStatus) {
+    Row() {
+      this.waterfallAction($r('sys.symbol.arrow_2_circlepath'),
+        HoboFormat.compactNumber(status.repostsCount), false, () => {
+          this.repostStatus(status);
+        })
+      this.waterfallAction($r('sys.symbol.ellipsis_message'),
+        HoboFormat.compactNumber(status.commentsCount), false, () => {
+          this.openStatus(status.id);
+        })
+      this.waterfallAction(status.liked ? $r('sys.symbol.heart_fill') : $r('sys.symbol.heart'),
+        HoboFormat.compactNumber(status.attitudesCount), status.liked, () => {
+          this.toggleLike(status);
+        })
     }
     .width('100%')
-    .constraintSize({ minHeight: 214 })
-    .backgroundColor(Color.Transparent)
+    .height(28)
+    .justifyContent(FlexAlign.SpaceBetween)
+  }
+
+  @Builder
+  waterfallCard(status: HoboStatus) {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        HoboAvatar({
+          avatarUrl: status.user.avatar,
+          sizeValue: 30,
+          onOpen: () => {
+            this.openUser(status.user.id);
+          }
+        })
+        Column({ space: 2 }) {
+          Text(status.user.screenName.length > 0 ? status.user.screenName : '微博')
+            .fontSize(13)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.hobo_text'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .textAlign(TextAlign.Start)
+          Text(HoboFormat.metaLine(status.createdAt, status.source, status.region))
+            .fontSize(10)
+            .fontColor($r('app.color.hobo_text_secondary'))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%')
+            .textAlign(TextAlign.Start)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+
+        Text('…')
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.hobo_text_tertiary'))
+          .width(22)
+          .height(22)
+          .textAlign(TextAlign.Center)
+          .onClick(() => {
+            this.showStatusActions(status);
+          })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center)
+
+      HoboRichText({
+        textHtml: status.text.length > 0 ? status.text : ' ',
+        fontSizeValue: 13,
+        onOpenLink: (url: string) => {
+          this.openLink(url);
+        }
+      })
+
+      if (status.isLongText) {
+        Text('展开全文')
+          .fontSize(12)
+          .fontColor(this.accent)
+          .onClick(() => {
+            this.openStatus(status.id);
+          })
+      }
+
+      this.waterfallMedia(status)
+      this.waterfallActions(status)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding(10)
+    .borderRadius(16)
+    .backgroundColor($r('app.color.hobo_surface'))
+    .clip(true)
   }
 
   @Builder
   waterfallList(feedTab: string) {
     Column() {
-      WaterFlow() {
-        LazyForEach(this.controllerFor(feedTab).dataSource, (status: HoboStatus) => {
+      WaterFlow({ scroller: this.feedScroller }) {
+        LazyForEach(this.controllerFor(feedTab).dataSource, (status: HoboStatus, index: number) => {
           FlowItem() {
             this.waterfallCard(status)
           }
-          .padding(8)
-          .borderRadius(16)
-          .backgroundColor($r('app.color.hobo_surface'))
+          .width('100%')
+          .margin({ top: index < this.waterfallColumnCount() ? this.headerHeight() : 0 })
           .onClick(() => this.openStatus(status.id))
         }, (status: HoboStatus): string => status.id + '|' + (status.liked ? '1' : '0') +
           '|' + status.attitudesCount + '|' + status.repostsCount + '|' + (status.favorited ? '1' : '0'))
       }
+      .onAppear(() => {
+        this.restoreOffset(100);
+      })
       .columnsTemplate(this.waterfallColumns())
       .columnsGap(12)
       .rowsGap(14)
+      .cachedCount(2)
       .width('100%')
       .layoutWeight(1)
-      .padding({ top: this.headerHeight(), bottom: 0 })
+      .padding({ top: 0, bottom: 0 })
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
       .onDidScroll((scrollOffset: number, scrollState: ScrollState) => {
+        this.rememberOffset();
         if (scrollState === ScrollState.Idle) {
           return;
         }
@@ -786,7 +988,7 @@ export struct HoboFeedPage {
 
   @Builder
   feedList(feedTab: string) {
-    List({ space: 14 }) {
+    List({ space: 14, scroller: this.feedScroller }) {
       ListItem() {
         Row()
           .width('100%')
@@ -803,6 +1005,26 @@ export struct HoboFeedPage {
               onOpenImage: (index: number) => this.openImages(status.pics, index),
               onOpenVideo: () => this.openVideo(status),
               onOpenLink: (url: string) => this.openLink(url),
+              onOpenRetweeted: () => {
+                if (status.retweeted !== null) {
+                  this.openStatus(status.retweeted.id);
+                }
+              },
+              onOpenRetweetedUser: () => {
+                if (status.retweeted !== null) {
+                  this.openUser(status.retweeted.user.id);
+                }
+              },
+              onOpenRetweetedImage: (index: number) => {
+                if (status.retweeted !== null) {
+                  this.openImages(status.retweeted.pics, index);
+                }
+              },
+              onOpenRetweetedVideo: () => {
+                if (status.retweeted !== null) {
+                  this.openVideo(status.retweeted);
+                }
+              },
               onLike: () => this.toggleLike(status),
               onComment: () => this.openStatus(status.id),
               onRepost: () => this.repostStatus(status),
@@ -864,7 +1086,11 @@ export struct HoboFeedPage {
     .layoutWeight(1)
     .scrollBar(BarState.Off)
     .edgeEffect(EdgeEffect.Spring)
+    .onAppear(() => {
+      this.restoreOffset(100);
+    })
     .onDidScroll((scrollOffset: number, scrollState: ScrollState) => {
+      this.rememberOffset();
       if (scrollState === ScrollState.Idle) {
         return;
       }
@@ -950,12 +1176,16 @@ export struct HoboFeedPage {
       }
       .width('100%')
       .height('100%')
+      .translate({ x: this.slideX })
+      .opacity(this.slideAlpha)
       .parallelGesture(PanGesture({ direction: PanDirection.Horizontal, distance: 30 })
         .onActionStart(() => {
           this.swipeAt = Date.now();
         })
-        .onActionUpdate(() => {
+        .onActionUpdate((event: GestureEvent) => {
           this.swipeAt = Date.now();
+          const raw: number = event.offsetX * 0.22;
+          this.slideX = Math.max(-48, Math.min(48, raw));
         })
         .onActionEnd((event: GestureEvent) => {
           this.swipeAt = Date.now();
@@ -963,6 +1193,8 @@ export struct HoboFeedPage {
             this.shiftTab(1);
           } else if (event.offsetX >= 40) {
             this.shiftTab(-1);
+          } else {
+            this.settleSlide();
           }
         }))
 
@@ -972,11 +1204,14 @@ export struct HoboFeedPage {
         }
         .width('100%')
         .translate({ y: this.chromeVisible ? 0 : -this.headerHeight() })
+        .opacity(this.chromeVisible ? 1 : 0)
+        .hitTestBehavior(this.chromeVisible ? HitTestMode.Default : HitTestMode.None)
         .animation({ duration: 220, curve: Curve.EaseInOut })
       }
     }
     .width('100%')
     .height('100%')
+    .clip(true)
     .backgroundColor($r('app.color.hobo_bg'))
   }
 }

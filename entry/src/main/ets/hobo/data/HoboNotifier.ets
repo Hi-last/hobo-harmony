@@ -10,12 +10,13 @@ import { HoboSettings } from './HoboSettings';
 const DOMAIN: number = 0x011c;
 
 export class HoboNotifier {
-  private static context: common.UIAbilityContext | null = null;
+  private static initialized: boolean = false;
+  private static active: boolean = false;
   private static timer: number = -1;
   private static checking: boolean = false;
 
   static async init(context: common.UIAbilityContext): Promise<void> {
-    HoboNotifier.context = context;
+    HoboNotifier.initialized = true;
     try {
       await notificationManager.requestEnableNotification(context);
     } catch (error) {
@@ -25,6 +26,7 @@ export class HoboNotifier {
 
   static start(intervalMinutes: number): void {
     HoboNotifier.stop();
+    HoboNotifier.active = true;
     const minutes: number = intervalMinutes > 0 ? intervalMinutes : 5;
     HoboNotifier.check();
     HoboNotifier.timer = setInterval(() => {
@@ -33,6 +35,7 @@ export class HoboNotifier {
   }
 
   static stop(): void {
+    HoboNotifier.active = false;
     if (HoboNotifier.timer >= 0) {
       clearInterval(HoboNotifier.timer);
       HoboNotifier.timer = -1;
@@ -40,7 +43,7 @@ export class HoboNotifier {
   }
 
   static async check(): Promise<void> {
-    if (HoboNotifier.checking || HoboNotifier.context === null) {
+    if (HoboNotifier.checking || !HoboNotifier.initialized) {
       return;
     }
     const settings: HoboSettings = HoboSettings.load();
@@ -63,7 +66,7 @@ export class HoboNotifier {
       }
       const last: string = await HoboStore.loadLastNoticeId();
       await HoboStore.saveLastNoticeId(latestId);
-      if (last.length > 0 && last !== latestId) {
+      if (HoboNotifier.active && last.length > 0 && last !== latestId) {
         HoboNotifier.publish('你有新的评论或赞');
       }
     } catch (error) {

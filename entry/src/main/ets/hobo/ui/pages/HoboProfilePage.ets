@@ -13,6 +13,7 @@ import {
 import { HoboAvatar } from '../components/HoboAvatar';
 import { HoboStateView } from '../components/HoboStateView';
 import { HoboStatusCard } from '../components/HoboStatusCard';
+import { HoboTopBar } from '../components/HoboCommon';
 
 const DOMAIN: number = 0x0113;
 
@@ -369,6 +370,26 @@ export struct HoboProfilePage {
       onOpenImage: (index: number) => this.openImages(status, index),
       onOpenVideo: () => this.openVideo(status),
       onOpenLink: (url: string) => this.openLink(url),
+      onOpenRetweeted: () => {
+        if (status.retweeted !== null) {
+          this.openStatus(status.retweeted.id);
+        }
+      },
+      onOpenRetweetedUser: () => {
+        if (status.retweeted !== null) {
+          this.openUser(status.retweeted.user.id);
+        }
+      },
+      onOpenRetweetedImage: (index: number) => {
+        if (status.retweeted !== null) {
+          this.openImages(status.retweeted, index);
+        }
+      },
+      onOpenRetweetedVideo: () => {
+        if (status.retweeted !== null) {
+          this.openVideo(status.retweeted);
+        }
+      },
       onLike: () => {
         return;
       },
@@ -380,13 +401,26 @@ export struct HoboProfilePage {
 
   build() {
     NavDestination() {
-      if (this.loading) {
-        HoboStateView({ loading: true })
-      } else if (this.errorText.length > 0 && this.statuses.length === 0) {
-        HoboStateView({
-          errorMessage: this.errorText,
-          onRetry: () => this.load()
+      Column() {
+        HoboTopBar({
+          barTitle: this.user.screenName.length > 0 ? this.user.screenName : '个人主页',
+          backAction: () => {
+            this.pathStack.pop();
+          }
         })
+      if (this.loading) {
+        Column() {
+          HoboStateView({ loading: true })
+        }
+        .layoutWeight(1)
+      } else if (this.errorText.length > 0 && this.statuses.length === 0) {
+        Column() {
+          HoboStateView({
+            errorMessage: this.errorText,
+            onRetry: () => this.load()
+          })
+        }
+        .layoutWeight(1)
       } else {
         List({ space: 10 }) {
           ListItem() {
@@ -436,15 +470,19 @@ export struct HoboProfilePage {
           }
         }
         .width('100%')
-        .height('100%')
+        .layoutWeight(1)
         .padding({ left: 14, right: 14, top: 8 })
         .scrollBar(BarState.Off)
         .onReachEnd(() => {
           this.loadMore();
         })
       }
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor($r('app.color.hobo_bg'))
     }
-    .title(this.user.screenName.length > 0 ? this.user.screenName : '个人主页')
+    .hideTitleBar(true)
     .backgroundColor($r('app.color.hobo_bg'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;

@@ -10,6 +10,7 @@ export struct HoboImageViewerPage {
   @State param: HoboImageViewerRouteParam = new HoboImageViewerRouteParam([], 0);
   @State currentIndex: number = 0;
   @State saving: boolean = false;
+  @StorageProp('hoboSafeTop') safeTop: number = 0;
   private pathStack: NavPathStack = new NavPathStack();
 
   private async saveCurrent(): Promise<void> {
@@ -43,8 +44,11 @@ export struct HoboImageViewerPage {
       const helper: photoAccessHelper.PhotoAccessHelper = photoAccessHelper.getPhotoAccessHelper(context);
       const uri: string = await helper.createAsset(photoAccessHelper.PhotoType.IMAGE, 'jpg');
       const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
-      await fileIo.write(file.fd, data);
-      await fileIo.close(file.fd);
+      try {
+        await fileIo.write(file.fd, data);
+      } finally {
+        await fileIo.close(file.fd);
+      }
       this.toast('已保存至相册');
     } catch (error) {
       const err: BusinessError = error as BusinessError;
@@ -120,8 +124,9 @@ export struct HoboImageViewerPage {
             })
         }
         .width('100%')
-        .height(56)
-        .padding({ left: 16, right: 16 })
+        .height(56 + this.safeTop)
+        .padding({ left: 16, right: 16, top: this.safeTop })
+        .alignItems(VerticalAlign.Center)
       }
       .width('100%')
       .height('100%')

@@ -32,15 +32,23 @@ export class HoboFileStore {
       return false;
     }
     const path: string = HoboFileStore.baseDir + '/' + name;
+    let file: fs.File | null = null;
     try {
-      const file: fs.File = fs.openSync(path, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
+      file = fs.openSync(path, fs.OpenMode.READ_WRITE | fs.OpenMode.CREATE | fs.OpenMode.TRUNC);
       fs.writeSync(file.fd, value);
-      fs.closeSync(file);
       return true;
     } catch (error) {
       const err: BusinessError = error as BusinessError;
       hilog.warn(DOMAIN, 'HoboFileStore', 'write failed: %{public}s', err.message);
       return false;
+    } finally {
+      if (file !== null) {
+        try {
+          fs.closeSync(file);
+        } catch (closeError) {
+          hilog.warn(DOMAIN, 'HoboFileStore', 'close failed');
+        }
+      }
     }
   }
 

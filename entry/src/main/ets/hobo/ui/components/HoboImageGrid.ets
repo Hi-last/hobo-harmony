@@ -39,7 +39,7 @@ export struct HoboImageGrid {
   singleImage() {
     Image(this.pics[0].url)
       .width('100%')
-      .height(220)
+      .height(170)
       .objectFit(ImageFit.Cover)
       .borderRadius(12)
       .backgroundColor($r('app.color.hobo_bg_secondary'))

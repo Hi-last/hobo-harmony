@@ -2,7 +2,7 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { HoboComment, HoboCommentPage } from '../../data/HoboModels';
 import { HoboRepo } from '../../data/HoboRepo';
-import { HoboProfileRouteParam, HoboRepliesRouteParam } from '../../model/HoboRouteParams';
+import { HoboImageViewerRouteParam, HoboProfileRouteParam, HoboRepliesRouteParam } from '../../model/HoboRouteParams';
 import { HoboAvatar } from '../components/HoboAvatar';
 import { HoboCommentCard } from '../components/HoboCommentCard';
 import { HoboEmojiBar } from '../components/HoboEmojiBar';
@@ -91,6 +91,17 @@ export struct HoboRepliesPage {
       });
   }
 
+  private openCommentImages(comment: HoboComment, index: number): void {
+    const urls: string[] = [];
+    for (let i = 0; i < comment.pics.length; i++) {
+      urls.push(comment.pics[i].large.length > 0 ? comment.pics[i].large : comment.pics[i].url);
+    }
+    this.pathStack.pushDestinationByName('HoboImageViewer', new HoboImageViewerRouteParam(urls, index))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboRepliesPage', 'open image failed: %{public}s', error.message);
+      });
+  }
+
   private async send(): Promise<void> {
     const text: string = this.inputText.trim();
     if (text.length === 0 || this.sending) {
@@ -175,6 +186,9 @@ export struct HoboRepliesPage {
                   },
                   onOpen: () => {
                     return;
+                  },
+                  onOpenImage: (index: number) => {
+                    this.openCommentImages(comment, index);
                   }
                 })
               }
