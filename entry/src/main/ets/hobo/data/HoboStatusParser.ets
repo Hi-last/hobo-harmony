@@ -76,15 +76,44 @@ export class HoboStatusParser {
     if (pic.large.length === 0) {
       pic.large = pic.url;
     }
+    pic.url = HoboStatusParser.normalizeImageUrl(pic.url);
+    pic.large = HoboStatusParser.normalizeImageUrl(pic.large);
+    if (pic.large.length === 0) {
+      pic.large = pic.url;
+    }
+    if (pic.url.length === 0) {
+      pic.url = pic.large;
+    }
     return pic;
+  }
+
+  private static normalizeImageUrl(url: string): string {
+    let value: string = url.trim();
+    if (value.startsWith('//')) {
+      value = 'https:' + value;
+    }
+    if (value.startsWith('http://')) {
+      value = 'https://' + value.substring(7);
+    }
+    return value;
   }
 
   private static isRemoteUrl(url: string): boolean {
     return url.startsWith('http://') || url.startsWith('https://');
   }
 
+  private static isImageUrl(url: string): boolean {
+    const lower: string = url.toLowerCase();
+    if (lower.indexOf('sinaimg.cn') >= 0) {
+      return true;
+    }
+    return lower.indexOf('.jpg') >= 0 || lower.indexOf('.jpeg') >= 0 ||
+      lower.indexOf('.png') >= 0 || lower.indexOf('.gif') >= 0 || lower.indexOf('.webp') >= 0;
+  }
+
   private static addCommentPic(comment: HoboComment, pic: HoboPic): void {
-    const candidate: string = HoboJson.firstNonEmpty([pic.large, pic.url]);
+    const candidate: string = HoboStatusParser.normalizeImageUrl(
+      HoboJson.firstNonEmpty([pic.large, pic.url]));
     if (!HoboStatusParser.isRemoteUrl(candidate)) {
       return;
     }
@@ -104,13 +133,63 @@ export class HoboStatusParser {
 
   private static picInfoUrl(info: Record<string, Object>): string {
     const parsed: HoboPic = HoboStatusParser.parsePic(info);
-    return HoboJson.firstNonEmpty([
+    return HoboStatusParser.normalizeImageUrl(HoboJson.firstNonEmpty([
       parsed.large,
       parsed.url,
       HoboJson.str(info, 'url'),
       HoboJson.str(info, 'large'),
-      HoboJson.str(info, 'thumbnail')
-    ]);
+      HoboJson.str(info, 'thumbnail'),
+      HoboJson.str(info, 'pic_big'),
+      HoboJson.str(info, 'mw2000')
+    ]));
+  }
+
+  private static tagAttr(tag: string, name: string): string {
+    const doubleQuote: string = name + '="';
+    let start: number = tag.indexOf(doubleQuote);
+    if (start >= 0) {
+      start += doubleQuote.length;
+      const end: number = tag.indexOf('"', start);
+      if (end > start) {
+        return tag.substring(start, end);
+      }
+    }
+    const singleQuote: string = name + '=\'';
+    start = tag.indexOf(singleQuote);
+    if (start >= 0) {
+      start += singleQuote.length;
+      const end: number = tag.indexOf('\'', start);
+      if (end > start) {
+        return tag.substring(start, end);
+      }
+    }
+    return '';
+  }
+
+  private static extractCommentPicFromText(comment: HoboComment): void {
+    const html: string = comment.text;
+    let cursor: number = 0;
+    while (cursor < html.length && comment.pics.length === 0) {
+      const linkStart: number = html.indexOf('<a', cursor);
+      if (linkStart < 0) {
+        break;
+      }
+      const openEnd: number = html.indexOf('>', linkStart);
+      if (openEnd < 0) {
+        break;
+      }
+      const openTag: string = html.substring(linkStart, openEnd + 1);
+      const href: string = HoboStatusParser.normalizeImageUrl(
+        HoboStatusParser.tagAttr(openTag, 'href'));
+      if (HoboStatusParser.isRemoteUrl(href) && HoboStatusParser.isImageUrl(href)) {
+        const parsed: HoboPic = new HoboPic();
+        parsed.url = href;
+        parsed.large = href;
+        HoboStatusParser.addCommentPic(comment, parsed);
+        break;
+      }
+      cursor = openEnd + 1;
+    }
   }
 
   static parseMedia(raw: Record<string, Object>): HoboMediaInfo {
@@ -331,27 +410,47 @@ export class HoboStatusParser {
     let picUrl: string = HoboJson.firstNonEmpty([
       HoboJson.str(raw, 'pic'),
       HoboJson.str(raw, 'original_pic'),
-      HoboJson.str(raw, 'large')
+      HoboJson.str(raw, 'large'),
+      HoboJson.str(raw, 'pic_url'),
+      HoboJson.str(raw, 'img_url'),
+      HoboJson.str(raw, 'picUrl')
     ]);
+    const imgTagIndex: number = picUrl.indexOf('<img');
+    if (imgTagIndex >= 0) {
+      const tagEnd: number = picUrl.indexOf('>', imgTagIndex);
+      const tag: string = tagEnd > imgTagIndex ? picUrl.substring(imgTagIndex, tagEnd + 1) : picUrl;
+      const src: string = HoboStatusParser.tagAttr(tag, 'src');
+      picUrl = src;
+    }
+    picUrl = HoboStatusParser.normalizeImageUrl(picUrl);
     const picInfo: Record<string, Object> | null = HoboJson.obj(raw, 'pic_info');
     if (picUrl.length === 0 && picInfo !== null) {
+      const parsedInfo: HoboPic = HoboStatusParser.parsePic(picInfo);
       picUrl = HoboJson.firstNonEmpty([
+        parsedInfo.large,
+        parsedInfo.url,
         HoboJson.str(picInfo, 'url'),
         HoboJson.str(picInfo, 'large'),
         HoboJson.str(picInfo, 'pic'),
-        HoboJson.str(picInfo, 'original')
+        HoboJson.str(picInfo, 'original'),
+        HoboJson.str(picInfo, 'pic_big'),
+        HoboJson.str(picInfo, 'mw2000')
       ]);
     }
     if (picUrl.length === 0) {
       const picObj: Record<string, Object> | null = HoboJson.obj(raw, 'pic');
       if (picObj !== null) {
+        const parsedObj: HoboPic = HoboStatusParser.parsePic(picObj);
         picUrl = HoboJson.firstNonEmpty([
+          parsedObj.large,
+          parsedObj.url,
           HoboJson.str(picObj, 'large'),
           HoboJson.str(picObj, 'url'),
           HoboJson.str(picObj, 'thumbnail')
         ]);
       }
     }
+    picUrl = HoboStatusParser.normalizeImageUrl(picUrl);
     if (picUrl.length > 0) {
       const pic: HoboPic = new HoboPic();
       pic.url = picUrl;
@@ -375,7 +474,17 @@ export class HoboStatusParser {
     }
     if (comment.pics.length === 0) {
       const picInfos: Record<string, Object> | null = HoboJson.obj(raw, 'pic_infos');
+      const rawPicIds: Object | undefined = raw['pic_ids'];
       const picIds: Object[] = HoboJson.arr(raw, 'pic_ids');
+      if (picIds.length === 0 && typeof rawPicIds === 'string' && rawPicIds.length > 0) {
+        const pieces: string[] = rawPicIds.split(',');
+        for (let pieceIndex = 0; pieceIndex < pieces.length; pieceIndex++) {
+          const piece: string = pieces[pieceIndex].trim();
+          if (piece.length > 0) {
+            picIds.push(piece);
+          }
+        }
+      }
       for (let idIndex = 0; idIndex < picIds.length; idIndex++) {
         const idValue: Object = picIds[idIndex];
         if (typeof idValue !== 'string' || idValue.length === 0) {
@@ -400,6 +509,21 @@ export class HoboStatusParser {
         pic.large = resolved;
         HoboStatusParser.addCommentPic(comment, pic);
       }
+      if (comment.pics.length === 0 && picInfos !== null) {
+        const infoKeys: string[] = Object.keys(picInfos);
+        for (let keyIndex = 0; keyIndex < infoKeys.length; keyIndex++) {
+          const infoRaw: Object = picInfos[infoKeys[keyIndex]];
+          const info: Record<string, Object> | null = HoboJson.objFrom(infoRaw);
+          if (info !== null) {
+            const parsed: HoboPic = HoboStatusParser.parsePic(info);
+            parsed.pid = infoKeys[keyIndex];
+            HoboStatusParser.addCommentPic(comment, parsed);
+          }
+        }
+      }
+    }
+    if (comment.pics.length === 0) {
+      HoboStatusParser.extractCommentPicFromText(comment);
     }
     const userRaw: Record<string, Object> | null = HoboJson.obj(raw, 'user');
     if (userRaw !== null) {

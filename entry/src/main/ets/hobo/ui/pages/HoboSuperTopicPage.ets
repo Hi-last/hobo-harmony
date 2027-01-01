@@ -10,8 +10,10 @@ import {
   HoboVideoRouteParam,
   HoboWebRouteParam
 } from '../../model/HoboRouteParams';
+import { HoboLinkOpener } from '../../utils/HoboLinkUtils';
 import { HoboStateView } from '../components/HoboStateView';
 import { HoboStatusCard } from '../components/HoboStatusCard';
+import { HoboTopBar } from '../components/HoboCommon';
 
 const DOMAIN: number = 0x011a;
 
@@ -115,33 +117,32 @@ export struct HoboSuperTopicPage {
   }
 
   private openLink(url: string): void {
-    this.pathStack.pushDestinationByName('HoboWebPage', new HoboWebRouteParam(url, '网页'))
-      .catch((error: BusinessError) => {
-        hilog.warn(DOMAIN, 'HoboSuperTopicPage', 'open link failed: %{public}s', error.message);
-      });
+    HoboLinkOpener.open(this.pathStack, url);
+  }
+
+  @Builder
+  checkInButton() {
+    Button(this.checkingIn ? '签到中…' : '签到')
+      .height(32)
+      .fontSize(12)
+      .borderRadius(16)
+      .backgroundColor($r('app.color.hobo_accent'))
+      .enabled(!this.checkingIn)
+      .onClick(() => this.checkIn())
   }
 
   build() {
     NavDestination() {
       Column() {
-        Row() {
-          Text(this.param.name)
-            .fontSize(18)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.hobo_text'))
-            .layoutWeight(1)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          Button(this.checkingIn ? '签到中…' : '签到')
-            .height(34)
-            .fontSize(12)
-            .borderRadius(17)
-            .backgroundColor($r('app.color.hobo_accent'))
-            .enabled(!this.checkingIn)
-            .onClick(() => this.checkIn())
-        }
-        .width('100%')
-        .padding({ left: 14, right: 14, top: 10, bottom: 8 })
+        HoboTopBar({
+          barTitle: this.param.name.length > 0 ? this.param.name : '超话',
+          backAction: () => {
+            this.pathStack.pop();
+          },
+          trailingBuilder: () => {
+            this.checkInButton();
+          }
+        })
 
         if (this.loading) {
           HoboStateView({ loading: true })
@@ -211,7 +212,7 @@ export struct HoboSuperTopicPage {
       .width('100%')
       .height('100%')
     }
-    .title(this.param.name.length > 0 ? this.param.name : '超话')
+    .hideTitleBar(true)
     .backgroundColor($r('app.color.hobo_bg'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;

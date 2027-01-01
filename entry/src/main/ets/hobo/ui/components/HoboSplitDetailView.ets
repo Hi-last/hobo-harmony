@@ -3,10 +3,12 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { HoboComment, HoboCommentPage, HoboFavoriteResult, HoboStatus } from '../../data/HoboModels';
 import { HoboRepo } from '../../data/HoboRepo';
 import { HoboClipboard } from '../../utils/HoboClipboard';
+import { HoboLinkOpener } from '../../utils/HoboLinkUtils';
 import {
   HoboImageViewerRouteParam,
   HoboProfileRouteParam,
   HoboRepliesRouteParam,
+  HoboRepostRouteParam,
   HoboStatusRouteParam,
   HoboVideoRouteParam,
   HoboWebRouteParam
@@ -122,17 +124,12 @@ export struct HoboSplitDetailView {
     }
   }
 
-  private async repost(): Promise<void> {
-    try {
-      const ok: boolean = await HoboRepo.repost(this.status.id, this.status.mid, '转发微博');
-      if (ok) {
-        this.status.repostsCount = this.status.repostsCount + 1;
-        this.cardVersion = this.cardVersion + 1;
-      }
-      this.toast(ok ? '转发成功' : '转发失败');
-    } catch (error) {
-      this.toast(HoboRepo.messageOf(error as Error));
-    }
+  private repost(): void {
+    this.pathStack.pushDestinationByName('HoboCompose', new HoboRepostRouteParam(
+      this.status.id, this.status.mid, this.status.user.screenName, this.status.textPlain))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboSplitDetailView', 'open repost compose failed: %{public}s', error.message);
+      });
   }
 
   private async toggleFavorite(): Promise<void> {
@@ -268,10 +265,7 @@ export struct HoboSplitDetailView {
   }
 
   private openLink(url: string): void {
-    this.pathStack.pushDestinationByName('HoboWebPage', new HoboWebRouteParam(url, '网页'))
-      .catch((error: BusinessError) => {
-        hilog.warn(DOMAIN, 'HoboSplitDetailView', 'open link failed: %{public}s', error.message);
-      });
+    HoboLinkOpener.open(this.pathStack, url);
   }
 
   private openVideo(): void {
@@ -446,6 +440,9 @@ export struct HoboSplitDetailView {
                 },
                 onOpenImage: (index: number) => {
                   this.openCommentImages(comment, index);
+                },
+                onOpenLink: (url: string) => {
+                  this.openLink(url);
                 }
               })
             }

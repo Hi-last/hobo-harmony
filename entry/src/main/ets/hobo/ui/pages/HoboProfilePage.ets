@@ -10,6 +10,7 @@ import {
   HoboVideoRouteParam,
   HoboWebRouteParam
 } from '../../model/HoboRouteParams';
+import { HoboLinkOpener } from '../../utils/HoboLinkUtils';
 import { HoboAvatar } from '../components/HoboAvatar';
 import { HoboStateView } from '../components/HoboStateView';
 import { HoboStatusCard } from '../components/HoboStatusCard';
@@ -239,10 +240,7 @@ export struct HoboProfilePage {
   }
 
   private openLink(url: string): void {
-    this.pathStack.pushDestinationByName('HoboWebPage', new HoboWebRouteParam(url, '网页'))
-      .catch((error: BusinessError) => {
-        hilog.warn(DOMAIN, 'HoboProfilePage', 'open link failed: %{public}s', error.message);
-      });
+    HoboLinkOpener.open(this.pathStack, url);
   }
 
   @Builder

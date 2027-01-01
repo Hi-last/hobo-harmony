@@ -55,9 +55,15 @@ export class HoboHtmlParser {
       }
       const inner: string = html.substring(openEnd + 1, closeStart);
       if (inner.indexOf('<img') >= 0) {
+        const href: string = HoboHtmlParser.attr(openTag, 'href');
         const innerSegments: HoboTextSegment[] = HoboHtmlParser.parse(inner);
         for (let innerIndex = 0; innerIndex < innerSegments.length; innerIndex++) {
-          segments.push(innerSegments[innerIndex]);
+          const innerSegment: HoboTextSegment = innerSegments[innerIndex];
+          if (innerSegment.kind === 'text' && href.length > 0) {
+            innerSegment.kind = 'link';
+            innerSegment.url = href;
+          }
+          segments.push(innerSegment);
         }
       } else {
         const segment: HoboTextSegment = new HoboTextSegment();

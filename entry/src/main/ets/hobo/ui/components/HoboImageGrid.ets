@@ -37,7 +37,7 @@ export struct HoboImageGrid {
 
   @Builder
   singleImage() {
-    Image(this.pics[0].url)
+    Image(this.pics[0].large.length > 0 ? this.pics[0].large : this.pics[0].url)
       .width('100%')
       .height(170)
       .objectFit(ImageFit.Cover)
@@ -56,7 +56,7 @@ export struct HoboImageGrid {
         ForEach(this.rows(), (row: HoboPic[], rowIndex: number) => {
           Row({ space: 4 }) {
             ForEach(row, (pic: HoboPic, colIndex: number) => {
-              Image(pic.url)
+              Image(pic.large.length > 0 ? pic.large : pic.url)
                 .width(this.cellWidth())
                 .aspectRatio(1)
                 .objectFit(ImageFit.Cover)

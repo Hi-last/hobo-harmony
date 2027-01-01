@@ -19,6 +19,8 @@ export struct HoboCommentCard {
   };
   onOpenImage: (index: number) => void = () => {
   };
+  onOpenLink: (url: string) => void = () => {
+  };
 
   private scaled(base: number): number {
     return base * this.fontScale / 100;
@@ -124,7 +126,7 @@ export struct HoboCommentCard {
         textHtml: this.comment.text,
         fontSizeValue: this.scaled(HoboFont.COMMENT),
         onOpenLink: (url: string) => {
-          return;
+          this.onOpenLink(url);
         }
       })
       if (this.comment.pics.length > 0) {

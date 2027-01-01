@@ -12,10 +12,11 @@ import {
   HoboImageViewerRouteParam,
   HoboProfileRouteParam,
   HoboRepliesRouteParam,
+  HoboRepostRouteParam,
   HoboStatusRouteParam,
-  HoboVideoRouteParam,
-  HoboWebRouteParam
+  HoboVideoRouteParam
 } from '../../model/HoboRouteParams';
+import { HoboLinkOpener } from '../../utils/HoboLinkUtils';
 import { HoboCommentCard } from '../components/HoboCommentCard';
 import { HoboFont, HoboRadius, HoboSpace, HoboTopBar } from '../components/HoboCommon';
 import { HoboEmojiBar } from '../components/HoboEmojiBar';
@@ -47,6 +48,8 @@ export struct HoboStatusDetailPage {
   @StorageProp('hoboSafeBottom') safeBottom: number = 0;
   private cursor: string = '';
   private maxIdType: string = '0';
+  private likePending: boolean = false;
+  private pendingCommentLikes: Set<string> = new Set<string>();
   private pathStack: NavPathStack = new NavPathStack();
 
   private async load(): Promise<void> {
@@ -157,6 +160,10 @@ export struct HoboStatusDetailPage {
   }
 
   private async toggleLike(): Promise<void> {
+    if (this.likePending) {
+      return;
+    }
+    this.likePending = true;
     const wasLiked: boolean = this.status.liked;
     const count: number = this.status.attitudesCount;
     this.status.liked = !wasLiked;
@@ -169,6 +176,8 @@ export struct HoboStatusDetailPage {
       this.status.attitudesCount = count;
       this.cardVersion = this.cardVersion + 1;
       await this.reportWriteError(error as Error);
+    } finally {
+      this.likePending = false;
     }
   }
 
@@ -182,22 +191,19 @@ export struct HoboStatusDetailPage {
     }
   }
 
-  private async repost(): Promise<void> {
-    try {
-      const ok: boolean = await HoboRepo.repost(this.status.id, this.status.mid, '转发微博');
-      if (ok) {
-        this.status.repostsCount = this.status.repostsCount + 1;
-      }
-      this.cardVersion = this.cardVersion + 1;
-      this.getUIContext().getPromptAction().showToast({
-        message: ok ? '转发成功' : '转发失败'
+  private repost(): void {
+    this.pathStack.pushDestinationByName('HoboCompose', new HoboRepostRouteParam(
+      this.status.id, this.status.mid, this.status.user.screenName, this.status.textPlain))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboStatusDetailPage', 'open repost compose failed: %{public}s', error.message);
       });
-    } catch (error) {
-      await this.reportWriteError(error as Error);
-    }
   }
 
   private async toggleCommentLike(comment: HoboComment): Promise<void> {
+    if (this.pendingCommentLikes.has(comment.id)) {
+      return;
+    }
+    this.pendingCommentLikes.add(comment.id);
     const wasLiked: boolean = comment.liked;
     const count: number = comment.likeCount;
     comment.liked = !wasLiked;
@@ -210,6 +216,8 @@ export struct HoboStatusDetailPage {
       comment.likeCount = count;
       this.comments = this.comments.slice(0);
       await this.reportWriteError(error as Error);
+    } finally {
+      this.pendingCommentLikes.delete(comment.id);
     }
   }
 
@@ -348,10 +356,7 @@ export struct HoboStatusDetailPage {
   }
 
   private openLink(url: string): void {
-    this.pathStack.pushDestinationByName('HoboWebPage', new HoboWebRouteParam(url, '网页'))
-      .catch((error: BusinessError) => {
-        hilog.warn(DOMAIN, 'HoboStatusDetailPage', 'open link failed: %{public}s', error.message);
-      });
+    HoboLinkOpener.open(this.pathStack, url);
   }
 
   private openVideo(): void {
@@ -569,6 +574,9 @@ export struct HoboStatusDetailPage {
                   },
                   onOpenImage: (index: number) => {
                     this.openCommentImages(comment, index);
+                  },
+                  onOpenLink: (url: string) => {
+                    this.openLink(url);
                   }
                 })
               }

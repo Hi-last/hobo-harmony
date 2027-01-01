@@ -379,32 +379,58 @@ export class HoboRepo {
     return HoboApi.messages(path, page, await HoboRepo.ensureReadableCookie());
   }
 
+  private static sleep(ms: number): Promise<void> {
+    return new Promise<void>((resolve: () => void) => {
+      setTimeout(() => {
+        resolve();
+      }, ms);
+    });
+  }
+
   static async like(id: string, mid: string, liked: boolean): Promise<boolean> {
     let st: string = await HoboRepo.getSt();
-    try {
-      return await HoboApi.like(id, mid, liked, HoboRepo.cookie(), st);
-    } catch (error) {
-      if (!(error instanceof HoboApiError) ||
-        (!HoboRepo.isAuthExpired(error.message) && !HoboRepo.isTokenStale(error.message))) {
-        throw error instanceof Error ? error : new HoboApiError(0, '网络异常');
+    let lastError: HoboApiError = new HoboApiError(0, '点赞失败');
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await HoboApi.like(id, mid, liked, HoboRepo.cookie(), st);
+      } catch (error) {
+        const err: Error = error as Error;
+        const message: string = HoboRepo.messageOf(err);
+        if (HoboRepo.isAuthExpired(message)) {
+          throw err;
+        }
+        lastError = error as HoboApiError;
+        if (attempt >= 2) {
+          break;
+        }
+        st = await HoboRepo.getSt(true);
+        await HoboRepo.sleep(attempt === 0 ? 260 : 520);
       }
-      st = await HoboRepo.getSt(true);
-      return HoboApi.like(id, mid, liked, HoboRepo.cookie(), st);
     }
+    throw lastError;
   }
 
   static async likeComment(cid: string, liked: boolean): Promise<boolean> {
     let st: string = await HoboRepo.getSt();
-    try {
-      return await HoboApi.likeComment(cid, liked, HoboRepo.cookie(), st);
-    } catch (error) {
-      if (!(error instanceof HoboApiError) ||
-        (!HoboRepo.isAuthExpired(error.message) && !HoboRepo.isTokenStale(error.message))) {
-        throw error instanceof Error ? error : new HoboApiError(0, '网络异常');
+    let lastError: HoboApiError = new HoboApiError(0, '点赞失败');
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        return await HoboApi.likeComment(cid, liked, HoboRepo.cookie(), st);
+      } catch (error) {
+        const err: Error = error as Error;
+        const message: string = HoboRepo.messageOf(err);
+        if (HoboRepo.isAuthExpired(message)) {
+          throw err;
+        }
+        lastError = error as HoboApiError;
+        if (attempt >= 2) {
+          break;
+        }
+        st = await HoboRepo.getSt(true);
+        await HoboRepo.sleep(attempt === 0 ? 260 : 520);
       }
-      st = await HoboRepo.getSt(true);
-      return HoboApi.likeComment(cid, liked, HoboRepo.cookie(), st);
     }
+    throw lastError;
   }
 
   static async createComment(id: string, mid: string, content: string,

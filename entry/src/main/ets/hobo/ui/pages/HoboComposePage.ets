@@ -3,6 +3,7 @@ import { fileIo as fs } from '@kit.CoreFileKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { HoboRepo } from '../../data/HoboRepo';
+import { HoboRepostRouteParam } from '../../model/HoboRouteParams';
 import { HoboEmojiBar } from '../components/HoboEmojiBar';
 import { HoboFont, HoboRadius, HoboSpace, HoboTopBar } from '../components/HoboCommon';
 
@@ -14,7 +15,12 @@ export struct HoboComposePage {
   @State publishing: boolean = false;
   @State statusText: string = '';
   @State showEmoji: boolean = false;
+  @State isRepost: boolean = false;
+  @State repostAuthor: string = '';
+  @State repostText: string = '';
   @StorageLink('hoboAccentColor') accent: string = '#FF8200';
+  private repostId: string = '';
+  private repostMid: string = '';
   private pathStack: NavPathStack = new NavPathStack();
 
   private toast(message: ResourceStr): void {
@@ -75,7 +81,34 @@ export struct HoboComposePage {
     this.imageUris = next;
   }
 
+  private async publishRepost(): Promise<void> {
+    if (this.publishing) {
+      return;
+    }
+    this.publishing = true;
+    this.statusText = '正在转发…';
+    try {
+      const text: string = this.content.trim();
+      const ok: boolean = await HoboRepo.repost(this.repostId, this.repostMid,
+        text.length > 0 ? text : '转发微博');
+      if (ok) {
+        this.toast('转发成功');
+        this.pathStack.pop();
+      } else {
+        this.statusText = '转发失败，请稍后重试';
+      }
+    } catch (error) {
+      this.statusText = HoboRepo.messageOf(error as Error);
+    } finally {
+      this.publishing = false;
+    }
+  }
+
   private async publish(): Promise<void> {
+    if (this.isRepost) {
+      await this.publishRepost();
+      return;
+    }
     const text: string = this.content.trim();
     if (text.length === 0 && this.imageUris.length === 0) {
       this.toast('写点什么再发吧');
@@ -186,7 +219,7 @@ export struct HoboComposePage {
     NavDestination() {
       Column() {
         HoboTopBar({
-          barTitle: '发微博',
+          barTitle: this.isRepost ? '转发微博' : '发微博',
           backAction: () => {
             this.pathStack.pop();
           },
@@ -197,10 +230,35 @@ export struct HoboComposePage {
 
         Scroll() {
           Column({ space: HoboSpace.CARD_GAP }) {
+            if (this.isRepost) {
+              Column({ space: 8 }) {
+                Text('@' + (this.repostAuthor.length > 0 ? this.repostAuthor : '微博'))
+                  .fontSize(HoboFont.SUBTITLE)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.accent)
+                  .width('100%')
+                  .textAlign(TextAlign.Start)
+                Text(this.repostText.length > 0 ? this.repostText : '（无正文）')
+                  .fontSize(HoboFont.SUBTITLE)
+                  .fontColor($r('app.color.hobo_text_secondary'))
+                  .width('100%')
+                  .maxLines(4)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .textAlign(TextAlign.Start)
+              }
+              .width('100%')
+              .padding(HoboSpace.CARD_PAD)
+              .borderRadius(HoboRadius.CARD)
+              .backgroundColor($r('app.color.hobo_surface'))
+            }
+
             Column() {
-              TextArea({ placeholder: '分享新鲜事…', text: this.content })
+              TextArea({
+                placeholder: this.isRepost ? '说点什么…' : '分享新鲜事…',
+                text: this.content
+              })
                 .width('100%')
-                .height(150)
+                .height(this.isRepost ? 120 : 150)
                 .fontSize(HoboFont.BODY)
                 .padding({ left: 6, top: 8, right: 0, bottom: 0 })
                 .backgroundColor(Color.Transparent)
@@ -209,19 +267,21 @@ export struct HoboComposePage {
                 })
 
               Row({ space: 8 }) {
-                SymbolGlyph($r('sys.symbol.picture'))
-                  .fontSize(20)
-                  .fontColor([$r('app.color.hobo_text_secondary')])
-                  .onClick(() => {
-                    this.pickImages();
-                  })
-                Text(this.imageUris.length.toString() + '/9')
-                  .fontSize(HoboFont.META)
-                  .fontColor($r('app.color.hobo_text_secondary'))
+                if (!this.isRepost) {
+                  SymbolGlyph($r('sys.symbol.picture'))
+                    .fontSize(20)
+                    .fontColor([$r('app.color.hobo_text_secondary')])
+                    .onClick(() => {
+                      this.pickImages();
+                    })
+                  Text(this.imageUris.length.toString() + '/9')
+                    .fontSize(HoboFont.META)
+                    .fontColor($r('app.color.hobo_text_secondary'))
+                }
                 SymbolGlyph(this.showEmoji ? $r('sys.symbol.xmark') : $r('sys.symbol.face_smiling'))
                   .fontSize(20)
                   .fontColor([$r('app.color.hobo_text_secondary')])
-                  .margin({ left: 6 })
+                  .margin({ left: this.isRepost ? 0 : 6 })
                   .onClick(() => {
                     this.showEmoji = !this.showEmoji;
                   })
@@ -246,7 +306,7 @@ export struct HoboComposePage {
               })
             }
 
-            if (this.imageUris.length > 0) {
+            if (!this.isRepost && this.imageUris.length > 0) {
               Flex({ wrap: FlexWrap.Wrap }) {
                 ForEach(this.imageUris, (uri: string, index: number) => {
                   Stack({ alignContent: Alignment.TopEnd }) {
@@ -292,21 +352,23 @@ export struct HoboComposePage {
               .width('100%')
             }
 
-            Text('谁能看')
-              .fontSize(HoboFont.SUBTITLE)
-              .fontColor($r('app.color.hobo_text_secondary'))
-              .width('100%')
-              .padding({ left: 4, top: 6 })
+            if (!this.isRepost) {
+              Text('谁能看')
+                .fontSize(HoboFont.SUBTITLE)
+                .fontColor($r('app.color.hobo_text_secondary'))
+                .width('100%')
+                .padding({ left: 4, top: 6 })
 
-            Column() {
-              this.visibilityRow('公开', '所有人可见', '0', true)
-              this.visibilityRow('好友圈', '仅互关好友可见', '1', true)
-              this.visibilityRow('私密', '仅自己可见', '6', false)
+              Column() {
+                this.visibilityRow('公开', '所有人可见', '0', true)
+                this.visibilityRow('好友圈', '仅互关好友可见', '1', true)
+                this.visibilityRow('私密', '仅自己可见', '6', false)
+              }
+              .width('100%')
+              .borderRadius(HoboRadius.CARD)
+              .backgroundColor($r('app.color.hobo_surface'))
+              .clip(true)
             }
-            .width('100%')
-            .borderRadius(HoboRadius.CARD)
-            .backgroundColor($r('app.color.hobo_surface'))
-            .clip(true)
 
             if (this.statusText.length > 0) {
               Text(this.statusText)
@@ -315,7 +377,8 @@ export struct HoboComposePage {
                 .width('100%')
             }
 
-            Text('发表即表示同意微博社区公约。图片会先上传到微博图床再随正文提交。')
+            Text(this.isRepost ? '转发后内容会展示在关注流中。' :
+              '发表即表示同意微博社区公约。图片会先上传到微博图床再随正文提交。')
               .fontSize(HoboFont.CAPTION)
               .fontColor($r('app.color.hobo_text_tertiary'))
               .width('100%')
@@ -336,6 +399,16 @@ export struct HoboComposePage {
     .backgroundColor($r('app.color.hobo_bg'))
     .onReady((context: NavDestinationContext) => {
       this.pathStack = context.pathStack;
+      if (context.pathInfo.param !== undefined) {
+        const raw: HoboRepostRouteParam = context.pathInfo.param as HoboRepostRouteParam;
+        if (raw instanceof HoboRepostRouteParam) {
+          this.isRepost = true;
+          this.repostId = raw.id;
+          this.repostMid = raw.mid;
+          this.repostAuthor = raw.author;
+          this.repostText = raw.text;
+        }
+      }
     })
   }
 }

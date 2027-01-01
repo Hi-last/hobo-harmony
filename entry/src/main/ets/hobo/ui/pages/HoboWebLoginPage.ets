@@ -12,11 +12,18 @@ export struct HoboWebLoginPage {
   @State errorText: string = '';
   @State loading: boolean = true;
   @State slow: boolean = false;
+  @StorageProp('hoboSafeTop') safeTop: number = 0;
   private pathStack: NavPathStack = new NavPathStack();
   private controller: webview.WebviewController = new webview.WebviewController();
   private slowTimer: number = -1;
+  private autoAttempted: boolean = false;
 
   aboutToAppear(): void {
+    try {
+      webview.WebCookieManager.clearAllCookiesSync();
+    } catch (error) {
+      this.autoAttempted = false;
+    }
     this.startSlowTimer();
   }
 
@@ -66,6 +73,43 @@ export struct HoboWebLoginPage {
     }
   }
 
+  private readCookieHeader(url: string): string {
+    try {
+      return webview.WebCookieManager.fetchCookieSync(url, false);
+    } catch (error) {
+      return '';
+    }
+  }
+
+  private collectCookies(urls: string[]): string[] {
+    const merged: Record<string, string> = {};
+    const order: string[] = [];
+    for (let index = 0; index < urls.length; index++) {
+      const header: string = this.readCookieHeader(urls[index]);
+      if (header.length === 0) {
+        continue;
+      }
+      const lines: string[] = HoboCookieJar.parseHeader(header);
+      for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+        const line: string = lines[lineIndex];
+        const equals: number = line.indexOf('=');
+        if (equals <= 0) {
+          continue;
+        }
+        const name: string = line.substring(0, equals).trim();
+        if (merged[name] === undefined) {
+          order.push(name);
+        }
+        merged[name] = line;
+      }
+    }
+    const result: string[] = [];
+    for (let index = 0; index < order.length; index++) {
+      result.push(merged[order[index]]);
+    }
+    return result;
+  }
+
   private async finish(): Promise<void> {
     if (this.busy) {
       return;
@@ -73,33 +117,31 @@ export struct HoboWebLoginPage {
     this.busy = true;
     this.errorText = '';
     try {
-      let mobileCookie: string = '';
-      let desktopCookie: string = '';
-      try {
-        mobileCookie = webview.WebCookieManager.fetchCookieSync('https://m.weibo.cn', true);
-      } catch (error) {
-        mobileCookie = '';
-      }
-      try {
-        desktopCookie = webview.WebCookieManager.fetchCookieSync('https://weibo.com', true);
-      } catch (error) {
-        desktopCookie = '';
-      }
+      const mobileLines: string[] = this.collectCookies([
+        'https://m.weibo.cn/',
+        'https://passport.weibo.cn/'
+      ]);
+      const desktopLines: string[] = this.collectCookies([
+        'https://weibo.com/',
+        'https://s.weibo.com/'
+      ]);
       const table: Record<string, string> = {};
-      if (mobileCookie.length > 0) {
-        table[HoboConstants.DOMAIN_WEIBO_CN] = HoboCookieJar.parseHeader(mobileCookie).join('\n');
+      if (mobileLines.length > 0) {
+        table[HoboConstants.DOMAIN_WEIBO_CN] = mobileLines.join('\n');
       }
-      if (desktopCookie.length > 0) {
-        table[HoboConstants.DOMAIN_WEIBO_COM] = HoboCookieJar.parseHeader(desktopCookie).join('\n');
+      if (desktopLines.length > 0) {
+        table[HoboConstants.DOMAIN_WEIBO_COM] = desktopLines.join('\n');
       }
       const auth: string = HoboCookieJar.authHeaderFor(table, 'm.weibo.cn');
       if (auth.indexOf('SUB=') < 0) {
         this.errorText = '还没有拿到登录 Cookie，请先在网页里完成登录';
+        this.autoAttempted = false;
         return;
       }
       const account: HoboAccount | null = await HoboRepo.loginWithCookie(auth, table);
       if (account === null) {
         this.errorText = '登录状态无效，请重试';
+        this.autoAttempted = false;
         return;
       }
       AppStorage.setOrCreate('hoboUid', account.uid);
@@ -110,6 +152,7 @@ export struct HoboWebLoginPage {
       this.toast('登录成功：' + (account.name.length > 0 ? account.name : account.uid));
       this.pathStack.pop();
     } catch (error) {
+      this.autoAttempted = false;
       if (error instanceof HoboApiError) {
         this.errorText = error.message;
       } else {
@@ -119,6 +162,36 @@ export struct HoboWebLoginPage {
     } finally {
       this.busy = false;
     }
+  }
+
+  private tryAutoFinish(): void {
+    if (this.busy || this.autoAttempted) {
+      return;
+    }
+    let current: string = '';
+    try {
+      current = this.controller.getUrl();
+    } catch (error) {
+      current = '';
+    }
+    if (current.length === 0) {
+      return;
+    }
+    const lower: string = current.toLowerCase();
+    if (lower.indexOf('passport.weibo.cn') >= 0 || lower.indexOf('signin') >= 0) {
+      return;
+    }
+    const onWeibo: boolean = lower.indexOf('m.weibo.cn') >= 0 ||
+      lower.indexOf('weibo.com') >= 0;
+    if (!onWeibo) {
+      return;
+    }
+    const cookie: string = this.readCookieHeader('https://m.weibo.cn/');
+    if (cookie.indexOf('SUB=') < 0) {
+      return;
+    }
+    this.autoAttempted = true;
+    this.finish();
   }
 
   build() {
@@ -149,7 +222,9 @@ export struct HoboWebLoginPage {
             })
         }
         .width('100%')
-        .height(52)
+        .height(52 + this.safeTop)
+        .padding({ top: this.safeTop })
+        .alignItems(VerticalAlign.Center)
         .backgroundColor($r('app.color.hobo_surface'))
 
         if (this.errorText.length > 0) {
@@ -187,10 +262,12 @@ export struct HoboWebLoginPage {
             .onProgressChange((event: OnProgressChangeEvent) => {
               if (event.newProgress >= 90) {
                 this.markLoaded();
+                this.tryAutoFinish();
               }
             })
             .onPageEnd(() => {
               this.markLoaded();
+              this.tryAutoFinish();
             })
           if (this.loading) {
             Column({ space: 10 }) {

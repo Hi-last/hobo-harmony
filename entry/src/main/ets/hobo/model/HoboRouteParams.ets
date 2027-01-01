@@ -129,6 +129,20 @@ export class HoboWebRouteParam {
   }
 }
 
+export class HoboRepostRouteParam {
+  id: string = '';
+  mid: string = '';
+  author: string = '';
+  text: string = '';
+
+  constructor(id: string, mid: string = '', author: string = '', text: string = '') {
+    this.id = id;
+    this.mid = mid;
+    this.author = author;
+    this.text = text;
+  }
+}
+
 export class HoboLoginRouteParam {
   addAccount: boolean = false;
 

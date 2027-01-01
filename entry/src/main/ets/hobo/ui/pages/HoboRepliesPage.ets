@@ -3,6 +3,7 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 import { HoboComment, HoboCommentPage } from '../../data/HoboModels';
 import { HoboRepo } from '../../data/HoboRepo';
 import { HoboImageViewerRouteParam, HoboProfileRouteParam, HoboRepliesRouteParam } from '../../model/HoboRouteParams';
+import { HoboLinkOpener } from '../../utils/HoboLinkUtils';
 import { HoboAvatar } from '../components/HoboAvatar';
 import { HoboCommentCard } from '../components/HoboCommentCard';
 import { HoboEmojiBar } from '../components/HoboEmojiBar';
@@ -26,9 +27,14 @@ export struct HoboRepliesPage {
   @StorageLink('hoboAccentColor') accent: string = '#FF8200';
   private cursor: string = '';
   private maxIdType: string = '0';
+  private pendingLikes: Set<string> = new Set<string>();
   private pathStack: NavPathStack = new NavPathStack();
 
   private async toggleLike(comment: HoboComment): Promise<void> {
+    if (this.pendingLikes.has(comment.id)) {
+      return;
+    }
+    this.pendingLikes.add(comment.id);
     const wasLiked: boolean = comment.liked;
     const count: number = comment.likeCount;
     comment.liked = !wasLiked;
@@ -48,7 +54,13 @@ export struct HoboRepliesPage {
       if (expired) {
         await HoboRepo.logout();
       }
+    } finally {
+      this.pendingLikes.delete(comment.id);
     }
+  }
+
+  private openLink(url: string): void {
+    HoboLinkOpener.open(this.pathStack, url);
   }
 
   private async load(reset: boolean): Promise<void> {
@@ -143,7 +155,10 @@ export struct HoboRepliesPage {
           .textAlign(TextAlign.Start)
         HoboRichText({
           textHtml: this.param.text,
-          fontSizeValue: HoboFont.COMMENT
+          fontSizeValue: HoboFont.COMMENT,
+          onOpenLink: (url: string) => {
+            this.openLink(url);
+          }
         })
       }
       .layoutWeight(1)
@@ -189,6 +204,9 @@ export struct HoboRepliesPage {
                   },
                   onOpenImage: (index: number) => {
                     this.openCommentImages(comment, index);
+                  },
+                  onOpenLink: (url: string) => {
+                    this.openLink(url);
                   }
                 })
               }

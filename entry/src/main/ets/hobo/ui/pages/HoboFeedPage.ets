@@ -11,11 +11,13 @@ import {
   HoboEmptyRouteParam,
   HoboImageViewerRouteParam,
   HoboProfileRouteParam,
+  HoboRepostRouteParam,
   HoboStatusRouteParam,
   HoboVideoRouteParam,
   HoboWebRouteParam
 } from '../../model/HoboRouteParams';
 import { HoboFormat } from '../../utils/HoboFormat';
+import { HoboLinkOpener } from '../../utils/HoboLinkUtils';
 import { HoboAvatar } from '../components/HoboAvatar';
 import { HoboPillChip } from '../components/HoboCommon';
 import { HoboRichText } from '../components/HoboRichText';
@@ -54,6 +56,7 @@ export struct HoboFeedPage {
   @State slideX: number = 0;
   @State slideAlpha: number = 1;
   private controllers: Map<string, HoboFeedController> = new Map<string, HoboFeedController>();
+  private pendingLikes: Set<string> = new Set<string>();
   private feedScroller: Scroller = new Scroller();
   private swipeAt: number = 0;
   private offsetTimer: number = -1;
@@ -353,10 +356,7 @@ export struct HoboFeedPage {
   }
 
   private openLink(url: string): void {
-    this.pathStack.pushDestinationByName('HoboWebPage', new HoboWebRouteParam(url, '网页'))
-      .catch((error: BusinessError) => {
-        hilog.warn(DOMAIN, 'HoboFeedPage', 'open link failed: %{public}s', error.message);
-      });
+    HoboLinkOpener.open(this.pathStack, url);
   }
 
   private openVideo(status: HoboStatus): void {
@@ -444,6 +444,10 @@ export struct HoboFeedPage {
   }
 
   private async toggleLike(status: HoboStatus): Promise<void> {
+    if (this.pendingLikes.has(status.id)) {
+      return;
+    }
+    this.pendingLikes.add(status.id);
     const wasLiked: boolean = status.liked;
     const count: number = status.attitudesCount;
     status.liked = !wasLiked;
@@ -456,20 +460,17 @@ export struct HoboFeedPage {
       status.attitudesCount = count;
       this.controllerFor(this.currentTab).replace(status);
       await this.reportWriteError(error as Error);
+    } finally {
+      this.pendingLikes.delete(status.id);
     }
   }
 
-  private async repostStatus(status: HoboStatus): Promise<void> {
-    try {
-      const ok: boolean = await HoboRepo.repost(status.id, status.mid, '转发微博');
-      if (ok) {
-        status.repostsCount = status.repostsCount + 1;
-        this.controllerFor(this.currentTab).replace(status);
-      }
-      this.getUIContext().getPromptAction().showToast({ message: ok ? '转发成功' : '转发失败' });
-    } catch (error) {
-      await this.reportWriteError(error as Error);
-    }
+  private repostStatus(status: HoboStatus): void {
+    this.pathStack.pushDestinationByName('HoboCompose', new HoboRepostRouteParam(
+      status.id, status.mid, status.user.screenName, status.textPlain))
+      .catch((error: BusinessError) => {
+        hilog.warn(DOMAIN, 'HoboFeedPage', 'open repost compose failed: %{public}s', error.message);
+      });
   }
 
   private async toggleFavorite(status: HoboStatus): Promise<void> {
@@ -692,10 +693,6 @@ export struct HoboFeedPage {
       const first = status.pics[0];
       return first.large.length > 0 ? first.large : first.url;
     }
-    if (status.retweeted !== null && status.retweeted.pics.length > 0) {
-      const first = status.retweeted.pics[0];
-      return first.large.length > 0 ? first.large : first.url;
-    }
     if (status.media.coverUrl.length > 0) {
       return status.media.coverUrl;
     }
@@ -708,9 +705,6 @@ export struct HoboFeedPage {
     if (status.pics.length > 0) {
       width = status.pics[0].width;
       height = status.pics[0].height;
-    } else if (status.retweeted !== null && status.retweeted.pics.length > 0) {
-      width = status.retweeted.pics[0].width;
-      height = status.retweeted.pics[0].height;
     }
     if (width <= 0 || height <= 0) {
       return 1.3;
@@ -855,6 +849,147 @@ export struct HoboFeedPage {
     .justifyContent(FlexAlign.SpaceBetween)
   }
 
+  private retweetedRows(pics: HoboPic[]): HoboPic[][] {
+    const result: HoboPic[][] = [];
+    for (let index = 0; index < pics.length && index < 9; index += 3) {
+      const row: HoboPic[] = [];
+      for (let offset = 0; offset < 3; offset++) {
+        const position: number = index + offset;
+        if (position < pics.length && position < 9) {
+          row.push(pics[position]);
+        }
+      }
+      result.push(row);
+    }
+    return result;
+  }
+
+  private hasRetweetedVideo(retweeted: HoboStatus): boolean {
+    return retweeted.media.streamUrl.length > 0;
+  }
+
+  @Builder
+  retweetedImageGrid(retweeted: HoboStatus) {
+    if (retweeted.pics.length > 0) {
+      Column({ space: 4 }) {
+        ForEach(this.retweetedRows(retweeted.pics), (row: HoboPic[], rowIndex: number) => {
+          Row({ space: 4 }) {
+            ForEach(row, (pic: HoboPic, colIndex: number) => {
+              Stack({ alignContent: Alignment.Center }) {
+                Image(pic.large.length > 0 ? pic.large : pic.url)
+                  .width('100%')
+                  .height('100%')
+                  .objectFit(ImageFit.Cover)
+                if (rowIndex * 3 + colIndex === 8 && retweeted.pics.length > 9) {
+                  Column() {
+                    Text('+' + (retweeted.pics.length - 9).toString())
+                      .fontSize(14)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(Color.White)
+                  }
+                  .width('100%')
+                  .height('100%')
+                  .justifyContent(FlexAlign.Center)
+                  .backgroundColor('#66000000')
+                }
+              }
+              .width('32%')
+              .aspectRatio(1)
+              .borderRadius(8)
+              .clip(true)
+              .backgroundColor($r('app.color.hobo_bg_secondary'))
+              .onClick(() => {
+                this.openImages(retweeted.pics, rowIndex * 3 + colIndex);
+              })
+            }, (pic: HoboPic, colIndex: number): string => pic.pid + colIndex.toString())
+          }
+          .width('100%')
+        }, (row: HoboPic[], rowIndex: number): string => rowIndex.toString())
+      }
+      .width('100%')
+    }
+  }
+
+  @Builder
+  retweetedVideoBlock(retweeted: HoboStatus) {
+    if (this.hasRetweetedVideo(retweeted)) {
+      Stack({ alignContent: Alignment.Center }) {
+        Image(retweeted.media.coverUrl)
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Cover)
+        Column() {
+          Text('▶')
+            .fontSize(18)
+            .fontColor(Color.White)
+            .margin({ left: 3 })
+        }
+        .width(40)
+        .height(40)
+        .borderRadius(20)
+        .justifyContent(FlexAlign.Center)
+        .backgroundColor('#4D000000')
+      }
+      .width('100%')
+      .aspectRatio(1.4)
+      .borderRadius(8)
+      .clip(true)
+      .backgroundColor($r('app.color.hobo_bg_secondary'))
+      .onClick(() => {
+        this.openVideo(retweeted);
+      })
+    }
+  }
+
+  @Builder
+  retweetedBlock(retweeted: HoboStatus) {
+    Column({ space: 6 }) {
+      Row({ space: 4 }) {
+        Text('@' + retweeted.user.screenName)
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.accent)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: 150 })
+        if (retweeted.user.verified) {
+          Text('V')
+            .fontSize(9)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(Color.White)
+            .width(14)
+            .height(14)
+            .textAlign(TextAlign.Center)
+            .borderRadius(7)
+            .backgroundColor('#E8A33D')
+        }
+      }
+      .width('100%')
+      .onClick(() => {
+        this.openUser(retweeted.user.id);
+      })
+
+      HoboRichText({
+        textHtml: retweeted.text.length > 0 ? retweeted.text : ' ',
+        fontSizeValue: 12,
+        onOpenLink: (url: string) => {
+          this.openLink(url);
+        }
+      })
+      this.retweetedImageGrid(retweeted)
+      this.retweetedVideoBlock(retweeted)
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding(10)
+    .borderRadius(12)
+    .backgroundColor($r('app.color.hobo_bg'))
+    .clip(true)
+    .onClick(() => {
+      this.openStatus(retweeted.id);
+    })
+  }
+
   @Builder
   waterfallCard(status: HoboStatus) {
     Column({ space: 8 }) {
@@ -917,6 +1052,9 @@ export struct HoboFeedPage {
           })
       }
 
+      if (status.retweeted !== null) {
+        this.retweetedBlock(status.retweeted)
+      }
       this.waterfallMedia(status)
       this.waterfallActions(status)
     }
